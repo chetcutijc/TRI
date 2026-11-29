@@ -72,23 +72,30 @@ def load_json(path):
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def summarise_activities(acts_store, weeks=4):
-    """Return a compact per-session summary for the last N weeks."""
+def summarise_activities(acts_store, days=14, fallback_n=10):
+    """Return a compact per-session summary.
+
+    Strategy:
+      1. Try the last `days` days (default 14).
+      2. If that window is empty (athlete was inactive / on a break),
+         fall back to the `fallback_n` most recent sessions regardless of age
+         so the AI still has real training data to reason from.
+
+    Returns (rows, window_description) so the prompt can tell Claude
+    which window was actually used.
+    """
     if not acts_store:
-        return []
-    cutoff = dt.date.today() - dt.timedelta(weeks=weeks)
-    rows = []
-    for a in acts_store.values():
+        return [], f"last {days} days"
+
+    def _parse(a):
         try:
             date = dt.datetime.strptime(a["start"], "%Y-%m-%d %H:%M:%S").date()
         except Exception:
-            continue
-        if date < cutoff:
-            continue
+            return None, None
         pace_sec_km = (1000 / a["avg_pace"]) if a.get("avg_pace") else None
         pace_str = (f"{int(pace_sec_km)//60}:{int(pace_sec_km)%60:02d}/km"
                     if pace_sec_km else None)
-        rows.append({
+        row = {
             "date":          date.isoformat(),
             "type":          a.get("type"),
             "duration_min":  round(a["duration_s"] / 60) if a.get("duration_s") else None,
@@ -97,9 +104,33 @@ def summarise_activities(acts_store, weeks=4):
             "avg_pace":      pace_str,
             "avg_power_w":   round(a["avg_power"]) if a.get("avg_power") else None,
             "training_load": round(a["training_load"]) if a.get("training_load") else None,
-        })
-    rows.sort(key=lambda x: x["date"])
-    return rows
+        }
+        return date, row
+
+    cutoff = dt.date.today() - dt.timedelta(days=days)
+    recent_rows = []
+    all_rows = []
+
+    for a in acts_store.values():
+        date, row = _parse(a)
+        if row is None:
+            continue
+        all_rows.append((date, row))
+        if date >= cutoff:
+            recent_rows.append(row)
+
+    if recent_rows:
+        recent_rows.sort(key=lambda x: x["date"])
+        return recent_rows, f"last {days} days"
+
+    # Fallback: most recent N sessions regardless of date
+    all_rows.sort(key=lambda x: x[0], reverse=True)
+    fallback = [r for _, r in all_rows[:fallback_n]]
+    fallback.sort(key=lambda x: x["date"])
+    if fallback:
+        oldest = fallback[0]["date"]
+        return fallback, f"most recent {len(fallback)} sessions (no activity in last {days} days; oldest shown: {oldest})"
+    return [], f"last {days} days (no sessions found)"
 
 
 def detect_race_conflicts(plan_full, races, days_before=2, max_easy_min=45):
@@ -233,7 +264,7 @@ def main():
     if isinstance(plan, dict):
         plan = list(plan.values())
 
-    recent_acts = summarise_activities(acts, weeks=4)
+    recent_acts, acts_window = summarise_activities(acts, days=14, fallback_n=10)
     upcoming    = summarise_plan(plan, weeks=4)
     well_data   = summarise_wellness(wellness, weeks=4)
 
@@ -305,7 +336,7 @@ def main():
     prompt = f"""
 Here is my training data from the last 4 weeks:
 
-RECENT ACTIVITIES (last 4 weeks):
+RECENT ACTIVITIES ({acts_window}):
 {json.dumps(recent_acts, indent=2)}
 
 WELLNESS DATA (sleep hrs & body battery, last 4 weeks):
