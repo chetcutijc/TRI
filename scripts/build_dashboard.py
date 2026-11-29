@@ -3076,6 +3076,59 @@ function applyToDashboard() {{
 
 <h2>Recent Sessions</h2>
 {recent_html}
+
+<script>
+/* ── Collapsible sections ───────────────────────────────────────────── */
+(function () {{
+  // Find every top-level h2, wrap its following siblings in a collapsible div
+  var body = document.body;
+  var allH2 = Array.from(body.querySelectorAll(':scope > h2'));
+
+  // Also grab h2s that are inside top-level divs that aren't part of a widget
+  // (some sections render as bare siblings of body)
+  if (!allH2.length) allH2 = Array.from(document.querySelectorAll('h2'));
+
+  allH2.forEach(function (h2) {{
+    // Collect siblings until next h2
+    var siblings = [];
+    var el = h2.nextElementSibling;
+    while (el && el.tagName !== 'H2') {{
+      siblings.push(el);
+      el = el.nextElementSibling;
+    }}
+    if (!siblings.length) return;
+
+    // Build a stable key from the h2 text
+    var key = 'sec2-' + h2.textContent.trim().replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40);
+
+    // Wrap siblings in a section-body div
+    var wrap = document.createElement('div');
+    wrap.id = key;
+    wrap.className = 'section-body';
+    h2.parentNode.insertBefore(wrap, siblings[0]);
+    siblings.forEach(function (s) {{ wrap.appendChild(s); }});
+
+    // Chevron indicator
+    var chev = document.createElement('span');
+    chev.style.cssText = 'font-size:.65em;opacity:.45;margin-left:8px;transition:transform .2s';
+    h2.style.cssText += ';cursor:pointer;user-select:none;display:flex;align-items:center;';
+    h2.appendChild(chev);
+
+    // Restore saved state (default open)
+    var open = true;
+    try {{ var v = localStorage.getItem(key); if (v === '0') open = false; }} catch(e) {{}}
+    wrap.style.display = open ? '' : 'none';
+    chev.textContent = open ? '▾' : '▸';
+
+    h2.addEventListener('click', function () {{
+      var nowOpen = wrap.style.display !== 'none';
+      wrap.style.display = nowOpen ? 'none' : '';
+      chev.textContent = nowOpen ? '▸' : '▾';
+      try {{ localStorage.setItem(key, nowOpen ? '0' : '1'); }} catch(e) {{}}
+    }});
+  }});
+}})();
+</script>
 </body>
 </html>""")
     print("HTML dashboard built.")
