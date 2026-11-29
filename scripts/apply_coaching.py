@@ -98,7 +98,7 @@ def write_ics(changes_applied):
 # These handle clear, unambiguous notes (holidays, travel windows) that the AI
 # may miss when there is no Garmin data to anchor its analysis.
 
-def _load_recent_notes(days=14):
+def _load_recent_notes(days=30):
     if not ATHLETE_NOTES_FILE.exists():
         return []
     try:
@@ -113,30 +113,48 @@ def _parse_holiday_dates(notes):
     """
     Look for 'public holiday' / 'no swimming' / 'no swim' patterns in notes
     and extract the referenced dates.  Returns a set of ISO date strings.
+
+    Handles multiple date formats Jean uses:
+      - "Dec 8"   (Month Day)
+      - "8 Dec"   (Day Month)
+      - "Dec-8"   (Month-hyphen-Day)
+      - "8-Dec"   (Day-hyphen-Month)
     """
     holiday_dates = set()
-    # Pattern: mentions a date near "public holiday" or "no swim"
-    date_re = re.compile(r'\b(\d{1,2})\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|'
-                         r'Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|'
-                         r'Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)'
-                         r'(?:\s+(\d{4}))?\b', re.IGNORECASE)
     months = {'jan':1,'feb':2,'mar':3,'apr':4,'may':5,'jun':6,
               'jul':7,'aug':8,'sep':9,'oct':10,'nov':11,'dec':12}
+    mon_pat = (r'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|'
+               r'Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|'
+               r'Nov(?:ember)?|Dec(?:ember)?')
+    # Month-first: "Dec 8" or "Dec-8"
+    re_mf = re.compile(rf'\b({mon_pat})[\s\-](\d{{1,2}})(?:[\s\-](\d{{4}}))?\b', re.IGNORECASE)
+    # Day-first: "8 Dec" or "8-Dec"
+    re_df = re.compile(rf'\b(\d{{1,2}})[\s\-]({mon_pat})(?:[\s\-](\d{{4}}))?\b', re.IGNORECASE)
+
+    def _extract_dates(text):
+        found = set()
+        for m in re_mf.finditer(text):
+            mon = months.get(m.group(1).lower()[:3])
+            day = int(m.group(2))
+            year = int(m.group(3)) if m.group(3) else dt.date.today().year
+            if mon:
+                try: found.add(dt.date(year, mon, day).isoformat())
+                except ValueError: pass
+        for m in re_df.finditer(text):
+            day = int(m.group(1))
+            mon = months.get(m.group(2).lower()[:3])
+            year = int(m.group(3)) if m.group(3) else dt.date.today().year
+            if mon:
+                try: found.add(dt.date(year, mon, day).isoformat())
+                except ValueError: pass
+        return found
 
     for note in notes:
         text = note.get("text", "").lower()
         if not any(kw in text for kw in ('holiday', 'no swim', 'no swimming',
                                           'pool closed', 'swim cancelled')):
             continue
-        for m in date_re.finditer(note.get("text", "")):
-            day   = int(m.group(1))
-            mon   = months.get(m.group(2).lower()[:3])
-            year  = int(m.group(3)) if m.group(3) else dt.date.today().year
-            if mon:
-                try:
-                    holiday_dates.add(dt.date(year, mon, day).isoformat())
-                except ValueError:
-                    pass
+        holiday_dates |= _extract_dates(note.get("text", ""))
     return holiday_dates
 
 
@@ -144,40 +162,56 @@ def _parse_return_window(notes):
     """
     Look for 'start easy from <date>' / 'return' / 'back from <date>' patterns.
     Returns (start_date, end_date) or None.  Default easy window = 7 days.
+
+    Handles date formats Jean uses:
+      - "Nov-30"  (Month-hyphen-Day)
+      - "Nov 30"  (Month Day)
+      - "30 Nov"  (Day Month)
+      - "2026-11-30" (ISO)
+    Also handles optional day-of-week prefix: "Monday Nov-30"
     """
-    date_re = re.compile(
-        r'(?:start easy|start easy from|return|back|easy from)\s+'
-        r'(?:(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|'
-        r'Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\s+)?'
-        r'(?:(\d{1,2})\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|'
-        r'May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|'
-        r'Nov(?:ember)?|Dec(?:ember)?)(?:\s+(\d{4}))?'
-        r'|(\d{4}-\d{2}-\d{2}))',
-        re.IGNORECASE)
     months = {'jan':1,'feb':2,'mar':3,'apr':4,'may':5,'jun':6,
               'jul':7,'aug':8,'sep':9,'oct':10,'nov':11,'dec':12}
+    mon_pat = (r'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|'
+               r'Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|'
+               r'Nov(?:ember)?|Dec(?:ember)?')
+    dow_pat = r'(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)'
+    trigger = r'(?:start easy from|start easy|easy from|return to training from|back from|returning from)'
+
+    # Three sub-patterns for the date part:
+    #   a) ISO: 2026-11-30
+    #   b) Month-first: Nov-30 | Nov 30 | November 30
+    #   c) Day-first: 30 Nov | 30-Nov | 30 November
+    date_re = re.compile(
+        rf'{trigger}\s+(?:{dow_pat}\s+)?'
+        rf'(?:(\d{{4}}-\d{{2}}-\d{{2}})'          # group 1: ISO
+        rf'|({mon_pat})[\s\-](\d{{1,2}})(?:[\s\-](\d{{4}}))?'  # groups 2,3,4: Month-first
+        rf'|(\d{{1,2}})[\s\-]({mon_pat})(?:[\s\-](\d{{4}}))?)',  # groups 5,6,7: Day-first
+        re.IGNORECASE)
+
+    def _resolve(m):
+        if m.group(1):
+            return dt.date.fromisoformat(m.group(1))
+        elif m.group(2):
+            mon = months.get(m.group(2).lower()[:3])
+            day = int(m.group(3))
+            year = int(m.group(4)) if m.group(4) else dt.date.today().year
+            return dt.date(year, mon, day)
+        elif m.group(5):
+            day = int(m.group(5))
+            mon = months.get(m.group(6).lower()[:3])
+            year = int(m.group(7)) if m.group(7) else dt.date.today().year
+            return dt.date(year, mon, day)
+        raise ValueError("no date group matched")
 
     for note in sorted(notes, key=lambda n: n.get("date",""), reverse=True):
         text = note.get("text","")
         m = date_re.search(text)
         if not m:
             continue
-        if m.group(4):   # ISO date
-            try:
-                start = dt.date.fromisoformat(m.group(4))
-            except ValueError:
-                continue
-        elif m.group(1) and m.group(2):
-            day = int(m.group(1))
-            mon = months.get(m.group(2).lower()[:3])
-            year = int(m.group(3)) if m.group(3) else dt.date.today().year
-            if not mon:
-                continue
-            try:
-                start = dt.date(year, mon, day)
-            except ValueError:
-                continue
-        else:
+        try:
+            start = _resolve(m)
+        except (ValueError, AttributeError):
             continue
         return start, start + dt.timedelta(days=6)
     return None
