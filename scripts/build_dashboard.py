@@ -2307,7 +2307,7 @@ def status_strip_html(races, race_conflicts, coaching):
         chips.append(
             f'<div class="status-chip" style="background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.3)">'
             f'<span style="font-size:1.1em">\u2705</span>'
-            f'<span style="color:#34d399;font-size:.82em;font-weight:600">Training on track</span>'
+            f'<span style="color:#34d399;font-size:.82em;font-weight:600">Plan reviewed \u2014 no changes</span>'
             f'</div>'
         )
 
