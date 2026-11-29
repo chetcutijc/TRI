@@ -1595,8 +1595,67 @@ def race_result_html(race, df):
     </div>"""
 
 
+def _inline_readiness_html(race, df):
+    """Small readiness gauge for a single upcoming race, embedded inside its card."""
+    today = dt.date.today()
+    race_date = _as_date(race["date"])
+    days_to = (race_date - today).days
+
+    # Compliance: last 4 weeks, all disciplines
+    compliance_weeks = session_compliance(df, load_plan_sessions(), weeks_back=4) if df is not None else {}
+    all_sess = [s for wk in compliance_weeks.values() for s in wk]
+    if all_sess:
+        done = sum(1 for s in all_sess if "✅" in s["status"] or "⚠️" in s["status"])
+        comp_score = round((done / len(all_sess)) * 40)
+    else:
+        comp_score = 0
+
+    # Load trend
+    load_score = 15
+    if df is not None and not df.empty and "training_load" in df.columns:
+        recent2 = df[df["start"].dt.date >= today - dt.timedelta(weeks=2)]["training_load"].sum()
+        prior2  = df[(df["start"].dt.date >= today - dt.timedelta(weeks=4)) &
+                     (df["start"].dt.date <  today - dt.timedelta(weeks=2))]["training_load"].sum()
+        if prior2 > 0:
+            ratio = recent2 / prior2
+            load_score = 30 if 0.9 <= ratio <= 1.3 else 20 if ratio > 1.3 else 15 if ratio > 0.6 else 5
+
+    # Race timing for THIS race
+    if 14 <= days_to <= 60:
+        timing_score = 10
+    elif days_to < 14:
+        timing_score = 6
+    else:
+        timing_score = 8
+
+    # Sleep
+    sleep_score = 10
+    wellness = load_wellness()
+    if wellness is not None and not wellness.empty and "sleep_duration_min" in wellness.columns:
+        rw = wellness[wellness["date"].dt.date >= today - dt.timedelta(days=14)].dropna(subset=["sleep_duration_min"])
+        if not rw.empty:
+            avg_h = rw["sleep_duration_min"].mean() / 60
+            sleep_score = 20 if avg_h >= 7.5 else 15 if avg_h >= 6.5 else 8
+
+    total = comp_score + load_score + timing_score + sleep_score
+    color = "#00C2A8" if total >= 70 else "#FFC75A" if total >= 45 else "#FF7A59"
+    label = "Race Ready" if total >= 70 else "Building" if total >= 45 else "Needs Work"
+
+    gauge = _gauge_svg(total, color, size=72)
+    return f"""
+    <div style="display:flex;align-items:center;gap:12px;margin:8px 0;padding:8px 10px;
+                background:rgba(255,255,255,.04);border-radius:8px;border:1px solid #222">
+        {gauge}
+        <div>
+            <div style="font-size:.8em;font-weight:600;color:{color}">{label}</div>
+            <div style="font-size:.7em;color:#666;margin-top:2px">Readiness score {total}/100</div>
+        </div>
+    </div>"""
+
+
 def race_cards_html(df=None):
-    cards = ""
+    upcoming_cards = ""
+    past_cards = ""
 
     for r in RACES:
         days = days_until(r["date"])
@@ -1706,12 +1765,18 @@ def race_cards_html(df=None):
                     + "".join(rows) + "</div>"
                 )
 
-        if days < 0:
+        is_past = days < 0
+        if is_past:
             time_html = race_result_html(r, df) + race_buildup_html(r, df)
 
         color = "#00C2A8" if days > 90 else "#FFC75A" if days > 30 else "#FF7A59"
 
-        cards += f"""
+        # Inline readiness gauge for upcoming races only
+        readiness_html = ""
+        if not is_past:
+            readiness_html = _inline_readiness_html(r, df)
+
+        card_html = f"""
         <div class="race-card">
             <div class="race-emoji">{r['emoji']}</div>
             <div class="race-name">{r['name']}</div>
@@ -1721,10 +1786,54 @@ def race_cards_html(df=None):
             </div>
             {f'<div class="race-dist">{dist_line}</div>' if dist_line else ''}
             {time_html}
+            {readiness_html}
             <div class="race-targets">{targets_line}</div>
             <div class="race-note">{r['note']}</div>
         </div>"""
-    return cards
+
+        if is_past:
+            past_cards += card_html
+        else:
+            upcoming_cards += card_html
+
+    # Tab layout: Upcoming | Past Events
+    past_tab = ""
+    if past_cards:
+        past_tab = f"""
+        <div id="races-past" class="races-tab" style="display:none">
+            <div class="races">{past_cards}</div>
+        </div>"""
+
+    tab_btns = ""
+    if past_cards:
+        tab_btns = """
+        <div class="tab-bar" style="display:flex;gap:8px;margin-bottom:12px">
+            <button class="tab-btn active" onclick="switchRaceTab('upcoming',this)"
+                style="padding:5px 14px;border-radius:20px;border:none;cursor:pointer;font-size:.82em;font-weight:600;background:#1a1a2e;color:#00C2A8;border:1px solid #00C2A8">
+                Upcoming
+            </button>
+            <button class="tab-btn" onclick="switchRaceTab('past',this)"
+                style="padding:5px 14px;border-radius:20px;border:none;cursor:pointer;font-size:.82em;font-weight:600;background:#1a1a2e;color:#9a9aaa;border:1px solid #333">
+                Past Events
+            </button>
+        </div>
+        <script>
+        function switchRaceTab(tab, btn) {{
+            document.querySelectorAll('.races-tab').forEach(function(d){{d.style.display='none';}});
+            document.getElementById('races-' + tab).style.display = '';
+            document.querySelectorAll('.tab-btn').forEach(function(b){{
+                b.style.color='#9a9aaa'; b.style.borderColor='#333'; b.classList.remove('active');
+            }});
+            btn.style.color='#00C2A8'; btn.style.borderColor='#00C2A8'; btn.classList.add('active');
+        }}
+        </script>"""
+
+    return f"""
+    {tab_btns}
+    <div id="races-upcoming" class="races-tab">
+        <div class="races">{upcoming_cards}</div>
+    </div>
+    {past_tab}"""
 
 
 
@@ -3063,9 +3172,6 @@ function applyToDashboard() {{
 
 <h2>📊 AI Suggestion Adherence</h2>
 {adherence_html(coaching, df) or "<p class='subtext'>No applied suggestions yet — history appears here once you tap 'Apply to Dashboard'.</p>"}
-
-<h2>🎯 Race Readiness</h2>
-{race_readiness_gauge_html(compliance, df, plan_full, RACES)}
 
 <h2>📊 Session Compliance — Last 4 Weeks</h2>
 {compliance_gauges_html(compliance)}
