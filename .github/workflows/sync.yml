@@ -71,6 +71,10 @@ jobs:
           echo "Running AI coaching analysis (DOW=$DOW, trigger=${{ github.event_name }})..."
           python scripts/ai_coaching.py
 
+      - name: Auto-apply coaching changes to plan (Saturday only)
+        if: env.DOW == '6' || github.event_name == 'workflow_dispatch'
+        run: python scripts/apply_coaching.py
+
       - name: Generate post-race debriefs (once per race)
         continue-on-error: true
         env:

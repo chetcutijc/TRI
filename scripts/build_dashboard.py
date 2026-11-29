@@ -2492,50 +2492,174 @@ function filterDiscB(disc) {{
 </script>"""
 
 
-# ── Compliance HTML table ─────────────────────────────────────────────────────
-def compliance_html(weeks_data):
+# ── Compliance gauges ─────────────────────────────────────────────────────────
+def _gauge_svg(pct, color, size=88):
+    """SVG arc gauge — pct 0‥100, returns inline SVG string."""
+    r = 36
+    cx = cy = size // 2
+    circ = 2 * 3.14159 * r
+    dash = circ * min(pct, 100) / 100
+    gap  = circ - dash
+    # track (grey) then fill arc
+    return (
+        f'<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}">'
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="#2a2a2a" stroke-width="8"/>'
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{color}" stroke-width="8"'
+        f' stroke-dasharray="{dash:.1f} {gap:.1f}" stroke-linecap="round"'
+        f' transform="rotate(-90 {cx} {cy})"/>'
+        f'<text x="{cx}" y="{cy+5}" text-anchor="middle" fill="#fff"'
+        f' font-size="13" font-weight="600">{pct}%</text>'
+        f'</svg>'
+    )
+
+
+def compliance_gauges_html(weeks_data):
+    """
+    4 gauges: Swimming / Cycling / Running / Overall compliance over last 4 weeks.
+    Replaces the old per-week session table.
+    """
     if not weeks_data:
-        return "<p class='subtext'>No matched sessions in the last 4 weeks yet — sessions will match once your plan dates align with actual Garmin activities.</p>"
-    html = ""
-    for wk, sessions in sorted(weeks_data.items(), reverse=True):
-        label = dt.date.fromisoformat(wk).strftime("Week of %b %d, %Y")
-        on = sum(1 for s in sessions if "✅" in s["status"])
-        slight = sum(1 for s in sessions if "⚠️" in s["status"])
-        off = sum(1 for s in sessions if "❌" in s["status"])
-        missed = sum(1 for s in sessions if "⬜" in s["status"])
-        total = len(sessions)
-        pct = round(100 * on / total) if total else 0
-        badge_color = "#00C2A8" if pct >= 80 else "#FFC75A" if pct >= 50 else "#FF7A59"
-        chips = (
-            f"<span class='chip green'>✅ {on} on target</span>"
-            + (f"<span class='chip yellow'>⚠️ {slight} slightly off</span>" if slight else "")
-            + (f"<span class='chip red'>❌ {off} off target</span>" if off else "")
-            + (f"<span class='chip grey'>⬜ {missed} missed</span>" if missed else "")
-        )
-        rows = "".join(f"""<tr>
-            <td class='date-cell'>{s['date']}</td>
-            <td class='disc-cell'>{s['discipline'].replace('_',' ').title()}</td>
-            <td class='dim'>{s['session']}</td>
-            <td class='target-cell'>{s['planned']}</td>
-            <td>{s['actual']}</td>
-            <td class='status-cell'>{s['status']}</td>
-        </tr>""" for s in sessions)
-        html += f"""
-        <div class="week-block">
-            <div class="week-header">
-                <strong>{label}</strong>
-                <div class="week-chips">
-                    {chips}
-                    <span class="badge" style="background:{badge_color}">{pct}% on target</span>
-                </div>
-            </div>
-            <table class="table">
-                <tr><th>Date</th><th>Discipline</th><th>Session</th>
-                    <th>Target</th><th>Actual</th><th>Status</th></tr>
-                {rows}
-            </table>
+        return "<p class='subtext'>No matched sessions in the last 4 weeks yet.</p>"
+
+    all_sessions = [s for sessions in weeks_data.values() for s in sessions]
+
+    def _disc_pct(disc):
+        discs = [s for s in all_sessions if s["discipline"] == disc]
+        if not discs:
+            return None
+        done = sum(1 for s in discs if "✅" in s["status"] or "⚠️" in s["status"])
+        return round(100 * done / len(discs))
+
+    def _color(pct):
+        if pct is None: return "#555"
+        return "#00C2A8" if pct >= 80 else "#FFC75A" if pct >= 50 else "#FF7A59"
+
+    total = len(all_sessions)
+    done_all = sum(1 for s in all_sessions if "✅" in s["status"] or "⚠️" in s["status"])
+    overall = round(100 * done_all / total) if total else 0
+
+    items = [
+        ("🏊", "Swimming", _disc_pct("swimming")),
+        ("🚴", "Cycling",  _disc_pct("cycling")),
+        ("🏃", "Running",  _disc_pct("running")),
+        ("📊", "Overall",  overall),
+    ]
+
+    gauges = ""
+    for emoji, label, pct in items:
+        if pct is None:
+            svg = f'<div style="width:88px;height:88px;display:flex;align-items:center;justify-content:center;color:#555;font-size:12px;">No data</div>'
+        else:
+            svg = _gauge_svg(pct, _color(pct))
+        gauges += f"""
+        <div style="display:flex;flex-direction:column;align-items:center;gap:6px;min-width:100px">
+            {svg}
+            <span style="font-size:.8em;color:#aaa">{emoji} {label}</span>
         </div>"""
-    return html
+
+    return f"""
+<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;margin:12px 0 4px">
+    {gauges}
+</div>
+<p class='subtext' style='margin-top:6px'>Sessions matched to Garmin (±1 day). ✅/⚠️ count as done.</p>"""
+
+
+def race_readiness_gauge_html(compliance_weeks, df, plan_full, races):
+    """
+    Overall race-readiness gauge combining:
+      - Session compliance (last 4 weeks, 40 pts)
+      - Training load trend (last 2 vs prior 2 weeks, 30 pts)
+      - Days to next race context (10 pts — not too close, not too far)
+      - Sleep quality (20 pts)
+    Returns an HTML snippet with one large gauge + breakdown.
+    """
+    today = dt.date.today()
+
+    # 1. Compliance score (0‥40)
+    all_sess = [s for wk in compliance_weeks.values() for s in wk]
+    if all_sess:
+        done = sum(1 for s in all_sess if "✅" in s["status"] or "⚠️" in s["status"])
+        comp_ratio = done / len(all_sess)
+    else:
+        comp_ratio = 0.0
+    comp_score = round(comp_ratio * 40)
+
+    # 2. Load trend (0‥30): is load growing toward peak?
+    load_score = 15  # neutral default
+    if df is not None and not df.empty and "training_load" in df.columns:
+        recent2  = df[df["start"].dt.date >= today - dt.timedelta(weeks=2)]["training_load"].sum()
+        prior2   = df[(df["start"].dt.date >= today - dt.timedelta(weeks=4)) &
+                      (df["start"].dt.date <  today - dt.timedelta(weeks=2))]["training_load"].sum()
+        if prior2 > 0:
+            ratio = recent2 / prior2
+            if 0.9 <= ratio <= 1.3:
+                load_score = 30   # building well
+            elif ratio > 1.3:
+                load_score = 20   # overloading
+            elif ratio > 0.6:
+                load_score = 15   # slight dip
+            else:
+                load_score = 5    # big drop
+
+    # 3. Race timing (0‥10)
+    timing_score = 5
+    upcoming = sorted(
+        [r for r in (races or []) if r.get("date","") > today.isoformat()],
+        key=lambda r: r["date"]
+    )
+    if upcoming:
+        days_to = (dt.date.fromisoformat(upcoming[0]["date"]) - today).days
+        if 14 <= days_to <= 60:
+            timing_score = 10   # prime build window
+        elif days_to < 14:
+            timing_score = 6    # taper/race week
+        else:
+            timing_score = 8    # long runway
+
+    # 4. Sleep (0‥20)
+    sleep_score = 10  # neutral default
+    wellness = load_wellness()
+    if wellness is not None and not wellness.empty and "sleep_duration_min" in wellness.columns:
+        rw = wellness[wellness["date"].dt.date >= today - dt.timedelta(days=14)]
+        rw = rw.dropna(subset=["sleep_duration_min"])
+        if not rw.empty:
+            avg_h = rw["sleep_duration_min"].mean() / 60
+            sleep_score = 20 if avg_h >= 7.5 else 15 if avg_h >= 6.5 else 8
+
+    total = comp_score + load_score + timing_score + sleep_score
+    color = "#00C2A8" if total >= 70 else "#FFC75A" if total >= 45 else "#FF7A59"
+    label = "Race Ready" if total >= 70 else "Building" if total >= 45 else "Needs Work"
+
+    breakdown = [
+        ("Session compliance", comp_score, 40),
+        ("Load trend",         load_score, 30),
+        ("Race timing",        timing_score, 10),
+        ("Sleep quality",      sleep_score, 20),
+    ]
+    rows = "".join(
+        f'<div style="display:flex;justify-content:space-between;font-size:.8em;color:#aaa;margin:2px 0">'
+        f'<span>{name}</span><span style="color:#ccc">{got}/{cap}</span></div>'
+        for name, got, cap in breakdown
+    )
+
+    next_race_str = ""
+    if upcoming:
+        days_to = (dt.date.fromisoformat(upcoming[0]["date"]) - today).days
+        next_race_str = f'<p style="font-size:.75em;color:#888;margin:4px 0 0">{upcoming[0]["name"]} in {days_to} days</p>'
+
+    return f"""
+<div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start;margin:12px 0">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
+        {_gauge_svg(total, color, size=110)}
+        <span style="font-size:.85em;font-weight:600;color:{color}">{label}</span>
+        {next_race_str}
+    </div>
+    <div style="flex:1;min-width:160px;display:flex;flex-direction:column;justify-content:center">
+        <div style="font-size:.75em;color:#888;margin-bottom:6px;text-transform:uppercase;letter-spacing:.05em">Score breakdown</div>
+        {rows}
+        <div style="margin-top:8px;font-size:.7em;color:#666">Score: {total}/100</div>
+    </div>
+</div>"""
 
 
 # ── HTML dashboard ────────────────────────────────────────────────────────────
@@ -2933,9 +3057,11 @@ function applyToDashboard() {{
 <h2>📊 AI Suggestion Adherence</h2>
 {adherence_html(coaching, df) or "<p class='subtext'>No applied suggestions yet — history appears here once you tap 'Apply to Dashboard'.</p>"}
 
-<h2>Session Compliance — Last 4 Weeks</h2>
-<p class="subtext">Each planned session matched to a Garmin activity (±1 day). Status reflects both duration completion and pace/power adherence.</p>
-{compliance_html(compliance)}
+<h2>🎯 Race Readiness</h2>
+{race_readiness_gauge_html(compliance, df, plan_full, RACES)}
+
+<h2>📊 Session Compliance — Last 4 Weeks</h2>
+{compliance_gauges_html(compliance)}
 
 <h2>Training Plan</h2>
 <p class="subtext">Sessions from your 55-week plan. Past sessions are faded. Today is highlighted.</p>
