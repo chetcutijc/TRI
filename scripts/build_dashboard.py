@@ -1811,19 +1811,19 @@ function saveAthleteNote() {{
       }})
       .then(function() {{
           document.getElementById("an-text").value = "";
-          status.textContent = "\\u2705 Saved. Triggering Sync Now so AI Coaching picks it up...";
+          status.textContent = "\\u2705 Saved. Triggering AI coaching analysis...";
           status.style.color = "#00C2A8";
           return fetch("https://api.github.com/repos/" + GH_OWNER + "/" + GH_REPO +
-                       "/actions/workflows/sync.yml/dispatches", {{
+                       "/actions/workflows/coach_note.yml/dispatches", {{
               method: "POST", headers: headers, body: JSON.stringify({{ ref: "main" }})
           }});
       }})
       .then(function(res) {{
           if (res.status === 401 || res.status === 403) {{
               localStorage.removeItem("gh_pat_apply_coaching");
-              throw new Error("Note saved, but Sync Now couldn't start (" + res.status + "): token cleared, tap again to paste a new one.");
+              throw new Error("Note saved, but coaching workflow couldn't start (" + res.status + "): token cleared, tap again to paste a new one.");
           }}
-          status.textContent = "\\u2705 Saved and Sync Now triggered \\u2014 refresh in a few minutes.";
+          status.textContent = "\\u2705 Note saved — AI coaching running. Plan will update automatically in ~2 min. Refresh the dashboard to see changes.";
           status.style.color = "#00C2A8";
       }})
       .catch(function(err) {{

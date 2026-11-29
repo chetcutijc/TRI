@@ -1,0 +1,127 @@
+name: Coach Note — AI Coaching & Auto-Apply
+
+# Triggered automatically by the "Tell Your Coach" button in the dashboard
+# immediately after a note is saved to the private storage bucket.
+# Does NOT fetch Garmin data — it only reads athlete notes + current plan,
+# runs the AI coaching analysis, applies the proposed changes, and
+# rebuilds the dashboard. The full Garmin sync still runs on its own schedule.
+
+on:
+  workflow_dispatch:
+
+# Share the garmin-sync group so this never overlaps with sync.yml or apply_coaching.yml
+concurrency:
+  group: garmin-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  coach-note:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pull latest main
+        run: git pull origin main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      # Pull private data (athlete_notes.json, plan_full.json, activities.json, etc.)
+      - name: Pull private data from storage
+        env:
+          WT_SUPABASE_URL: https://tomzrvnvdywpffzjiesd.supabase.co
+          WT_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.WT_SUPABASE_SERVICE_ROLE_KEY }}
+        run: python scripts/tri_store.py pull
+
+      # Run AI coaching — reads athlete_notes.json (last 14 days) + plan + activities.
+      # Note: unlike the Saturday sync, this run is explicitly triggered by a note,
+      # so athlete context is always fresh and the ANTHROPIC_API_KEY is always used.
+      - name: Run AI coaching analysis
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          echo "Running AI coaching analysis triggered by coach note..."
+          python scripts/ai_coaching.py
+
+      # Immediately apply the proposed changes to plan_full.json.
+      # apply_coaching.py skips past sessions and limits changes to 8 weeks out.
+      - name: Auto-apply coaching changes to plan
+        run: python scripts/apply_coaching.py
+
+      # Rebuild the dashboard HTML/PDF with the updated plan
+      - name: Build HTML dashboard
+        run: python scripts/build_dashboard.py
+
+      - name: Generate PDF with headless Chrome
+        run: |
+          google-chrome \
+            --headless \
+            --disable-gpu \
+            --no-sandbox \
+            --print-to-pdf=docs/dashboard.pdf \
+            --print-to-pdf-no-header \
+            --run-all-compositor-stages-before-draw \
+            --virtual-time-budget=8000 \
+            --paper-width=8.27 \
+            --paper-height=11.69 \
+            "file://$(pwd)/docs/print.html"
+
+      # Push updated private data (plan_full.json, ai_coaching.json, etc.)
+      - name: Push private data and dashboard to storage
+        env:
+          WT_SUPABASE_URL: https://tomzrvnvdywpffzjiesd.supabase.co
+          WT_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.WT_SUPABASE_SERVICE_ROLE_KEY }}
+        run: python scripts/tri_store.py push
+
+      # Send an email summary with the adjusted sessions so Jean knows what changed
+      - name: Build coaching email
+        run: |
+          COACHING=""
+          if [ -f data/coaching_email.txt ]; then
+            COACHING=$(cat data/coaching_email.txt)
+          fi
+          ICS_NOTE=""
+          if [ -f docs/ai_coaching_adjustments.ics ]; then
+            ICS_NOTE="📅 AI-adjusted sessions attached as ai_coaching_adjustments.ics — open the attachment in Mail and tap 'Add All Events' to import them."
+          fi
+          cat > /tmp/coach_note_email.txt << EMAILEOF
+          Your coach note triggered an AI coaching analysis and your plan has been updated automatically.
+
+          📊 Live: https://chetcutijc.github.io/TRI/
+          📎 PDF attached.
+          $ICS_NOTE
+
+          $COACHING
+
+          Changes are now live in your dashboard.
+          EMAILEOF
+
+      - name: Determine email attachments
+        run: |
+          ATTACH="docs/dashboard.pdf"
+          if [ -f docs/ai_coaching_adjustments.ics ]; then
+            ATTACH="docs/dashboard.pdf,docs/ai_coaching_adjustments.ics"
+          fi
+          echo "EMAIL_ATTACHMENTS=$ATTACH" >> $GITHUB_ENV
+
+      - name: Email coaching update
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          username: ${{ secrets.EMAIL_USERNAME }}
+          password: ${{ secrets.EMAIL_PASSWORD }}
+          subject: "🏊‍♂️ Coach Note Applied — Plan Updated"
+          to: ${{ secrets.EMAIL_USERNAME }}
+          from: Triathlon Coach Bot
+          body_path: /tmp/coach_note_email.txt
+          attachments: ${{ env.EMAIL_ATTACHMENTS }}
