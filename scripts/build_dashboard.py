@@ -2493,6 +2493,13 @@ function filterDiscB(disc) {{
 
 
 # ── Compliance gauges ─────────────────────────────────────────────────────────
+def _as_date(val):
+    """Accept datetime.date, datetime.datetime, or ISO string → datetime.date."""
+    if isinstance(val, dt.date):
+        return val if not isinstance(val, dt.datetime) else val.date()
+    return dt.date.fromisoformat(str(val))
+
+
 def _gauge_svg(pct, color, size=88):
     """SVG arc gauge — pct 0‥100, returns inline SVG string."""
     r = 36
@@ -2608,7 +2615,7 @@ def race_readiness_gauge_html(compliance_weeks, df, plan_full, races):
         key=lambda r: str(r.get("date",""))
     )
     if upcoming:
-        days_to = (dt.date.fromisoformat(str(upcoming[0]["date"])) - today).days
+        days_to = (_as_date(upcoming[0]["date"]) - today).days
         if 14 <= days_to <= 60:
             timing_score = 10   # prime build window
         elif days_to < 14:
@@ -2644,7 +2651,7 @@ def race_readiness_gauge_html(compliance_weeks, df, plan_full, races):
 
     next_race_str = ""
     if upcoming:
-        days_to = (dt.date.fromisoformat(upcoming[0]["date"]) - today).days
+        days_to = (_as_date(upcoming[0]["date"]) - today).days
         next_race_str = f'<p style="font-size:.75em;color:#888;margin:4px 0 0">{upcoming[0]["name"]} in {days_to} days</p>'
 
     return f"""
