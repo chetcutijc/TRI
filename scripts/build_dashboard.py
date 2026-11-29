@@ -2604,11 +2604,11 @@ def race_readiness_gauge_html(compliance_weeks, df, plan_full, races):
     # 3. Race timing (0‥10)
     timing_score = 5
     upcoming = sorted(
-        [r for r in (races or []) if r.get("date","") > today.isoformat()],
-        key=lambda r: r["date"]
+        [r for r in (races or []) if str(r.get("date","")) > today.isoformat()],
+        key=lambda r: str(r.get("date",""))
     )
     if upcoming:
-        days_to = (dt.date.fromisoformat(upcoming[0]["date"]) - today).days
+        days_to = (dt.date.fromisoformat(str(upcoming[0]["date"])) - today).days
         if 14 <= days_to <= 60:
             timing_score = 10   # prime build window
         elif days_to < 14:
