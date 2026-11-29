@@ -13,11 +13,13 @@ Writes:   data/plan_full.json (in-place), docs/ai_coaching_adjustments.ics
 """
 
 import json
+import re
 import datetime as dt
 from pathlib import Path
 
-COACHING_FILE  = Path("data/ai_coaching.json")
-PLAN_FILE      = Path("data/plan_full.json")
+COACHING_FILE      = Path("data/ai_coaching.json")
+PLAN_FILE          = Path("data/plan_full.json")
+ATHLETE_NOTES_FILE = Path("data/athlete_notes.json")
 ICS_OUT        = Path("docs/ai_coaching_adjustments.ics")
 
 # How far out the AI is allowed to auto-apply changes (days).
@@ -89,6 +91,173 @@ def write_ics(changes_applied):
     ICS_OUT.parent.mkdir(parents=True, exist_ok=True)
     ICS_OUT.write_text("\r\n".join(lines), encoding="utf-8")
     print(f"ICS written → {ICS_OUT}  ({len(events)} events)")
+
+
+# ── Deterministic note-driven overrides ───────────────────────────────────────
+# Applied BEFORE AI proposed_changes, so the AI can still refine further.
+# These handle clear, unambiguous notes (holidays, travel windows) that the AI
+# may miss when there is no Garmin data to anchor its analysis.
+
+def _load_recent_notes(days=14):
+    if not ATHLETE_NOTES_FILE.exists():
+        return []
+    try:
+        notes = json.loads(ATHLETE_NOTES_FILE.read_text()).get("notes", [])
+    except Exception:
+        return []
+    cutoff = (dt.date.today() - dt.timedelta(days=days)).isoformat()
+    return [n for n in notes if n.get("date", "") >= cutoff]
+
+
+def _parse_holiday_dates(notes):
+    """
+    Look for 'public holiday' / 'no swimming' / 'no swim' patterns in notes
+    and extract the referenced dates.  Returns a set of ISO date strings.
+    """
+    holiday_dates = set()
+    # Pattern: mentions a date near "public holiday" or "no swim"
+    date_re = re.compile(r'\b(\d{1,2})\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|'
+                         r'Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|'
+                         r'Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)'
+                         r'(?:\s+(\d{4}))?\b', re.IGNORECASE)
+    months = {'jan':1,'feb':2,'mar':3,'apr':4,'may':5,'jun':6,
+              'jul':7,'aug':8,'sep':9,'oct':10,'nov':11,'dec':12}
+
+    for note in notes:
+        text = note.get("text", "").lower()
+        if not any(kw in text for kw in ('holiday', 'no swim', 'no swimming',
+                                          'pool closed', 'swim cancelled')):
+            continue
+        for m in date_re.finditer(note.get("text", "")):
+            day   = int(m.group(1))
+            mon   = months.get(m.group(2).lower()[:3])
+            year  = int(m.group(3)) if m.group(3) else dt.date.today().year
+            if mon:
+                try:
+                    holiday_dates.add(dt.date(year, mon, day).isoformat())
+                except ValueError:
+                    pass
+    return holiday_dates
+
+
+def _parse_return_window(notes):
+    """
+    Look for 'start easy from <date>' / 'return' / 'back from <date>' patterns.
+    Returns (start_date, end_date) or None.  Default easy window = 7 days.
+    """
+    date_re = re.compile(
+        r'(?:start easy|start easy from|return|back|easy from)\s+'
+        r'(?:(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|'
+        r'Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\s+)?'
+        r'(?:(\d{1,2})\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|'
+        r'May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|'
+        r'Nov(?:ember)?|Dec(?:ember)?)(?:\s+(\d{4}))?'
+        r'|(\d{4}-\d{2}-\d{2}))',
+        re.IGNORECASE)
+    months = {'jan':1,'feb':2,'mar':3,'apr':4,'may':5,'jun':6,
+              'jul':7,'aug':8,'sep':9,'oct':10,'nov':11,'dec':12}
+
+    for note in sorted(notes, key=lambda n: n.get("date",""), reverse=True):
+        text = note.get("text","")
+        m = date_re.search(text)
+        if not m:
+            continue
+        if m.group(4):   # ISO date
+            try:
+                start = dt.date.fromisoformat(m.group(4))
+            except ValueError:
+                continue
+        elif m.group(1) and m.group(2):
+            day = int(m.group(1))
+            mon = months.get(m.group(2).lower()[:3])
+            year = int(m.group(3)) if m.group(3) else dt.date.today().year
+            if not mon:
+                continue
+            try:
+                start = dt.date(year, mon, day)
+            except ValueError:
+                continue
+        else:
+            continue
+        return start, start + dt.timedelta(days=6)
+    return None
+
+
+def apply_note_overrides(plan: list) -> list:
+    """
+    Deterministically patch plan_full based on recent athlete notes:
+      1. Remove swim sessions on stated public holidays.
+      2. Downgrade intensity sessions in the stated return-to-training window.
+    Returns the patched plan and a list of change dicts for the ICS.
+    """
+    notes   = _load_recent_notes()
+    changes = []
+    today   = dt.date.today()
+
+    # 1. Holiday swim removals
+    holiday_dates = _parse_holiday_dates(notes)
+    for date_str in holiday_dates:
+        try:
+            hdate = dt.date.fromisoformat(date_str)
+        except ValueError:
+            continue
+        if hdate < today:
+            continue
+        for s in plan:
+            if s.get("date") == date_str and s.get("discipline") == "swimming":
+                original = s.get("summary","")
+                s["discipline"]   = "rest"
+                s["summary"]      = "[Holiday] Swim cancelled — pool closed"
+                s["duration_min"] = 0
+                s["notes"]        = f"[Note-driven] Pool closed on this date per athlete note.\nOriginal: {original}"
+                s["pace"] = s["power"] = s["distance"] = None
+                changes.append({
+                    "date": date_str, "discipline": "swimming",
+                    "current_session": original,
+                    "proposed_session": "Rest — pool closed (public holiday)",
+                    "change_type": "skip",
+                    "reason": "Athlete note: public holiday, no swimming."
+                })
+                print(f"  HOLIDAY  {date_str} swimming → rest")
+
+    # 2. Return-to-training easy window
+    window = _parse_return_window(notes)
+    if window:
+        w_start, w_end = window
+        intensity_keywords = ('tempo', 'interval', 'threshold', 'z4', 'z5',
+                               '210', '245', 'vo2', 'race pace', '5:35', '5:20',
+                               '4:55', 'long ride', 'long run')
+        for s in plan:
+            try:
+                sdate = dt.date.fromisoformat(s.get("date",""))
+            except ValueError:
+                continue
+            if not (w_start <= sdate <= w_end):
+                continue
+            if s.get("discipline") in ("rest", "swimming"):
+                continue
+            notes_lower = (s.get("notes","") + " " + s.get("summary","")).lower()
+            if not any(kw in notes_lower for kw in intensity_keywords):
+                continue
+            original_summary = s.get("summary","")
+            original_notes   = s.get("notes","")
+            s["summary"] = f"[AI ↓] Easy return — {s.get('discipline','session')}"
+            s["notes"]   = (
+                f"[Note-driven — return to training]\n"
+                f"Keep this session very easy. No intensity this week.\n"
+                f"Discipline: {s.get('discipline')} — Z1/Z2 only, 30-40 min max.\n\n"
+                f"Original plan:\n{original_notes}"
+            )
+            changes.append({
+                "date": s["date"], "discipline": s.get("discipline",""),
+                "current_session": original_summary,
+                "proposed_session": "Easy return session — Z1/Z2 only, 30-40 min",
+                "change_type": "decrease",
+                "reason": f"Athlete note: returning to training from {w_start.isoformat()}."
+            })
+            print(f"  EASY     {s['date']} {s.get('discipline')} → easy return")
+
+    return plan, changes
 
 
 # ── Plan mutation ─────────────────────────────────────────────────────────────
@@ -244,17 +413,21 @@ def main():
         applied.append(change)
         print(f"  {ct.upper():8s} {date_str} {discipline}: {change.get('proposed_session','')[:60]}")
 
+    # Apply deterministic note-driven overrides first (holidays, easy windows)
+    plan, note_changes = apply_note_overrides(plan)
+    all_applied = note_changes + applied
+
     # Write updated plan back
     PLAN_FILE.write_text(json.dumps(plan, indent=2, ensure_ascii=False))
     print(f"\nPlan updated → {PLAN_FILE}")
-    print(f"Applied: {len(applied)}  |  Skipped: {len(skipped)}")
+    print(f"Note-driven: {len(note_changes)}  |  AI-applied: {len(applied)}  |  AI-skipped: {len(skipped)}")
 
     # Write ICS of changed sessions
-    write_ics(applied)
+    write_ics(all_applied)
 
     # Mark the coaching json as applied so the dashboard can show the right state
     coaching["applied_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
-    coaching["applied_count"] = len(applied)
+    coaching["applied_count"] = len(all_applied)
     COACHING_FILE.write_text(json.dumps(coaching, indent=2))
 
 

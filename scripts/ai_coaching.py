@@ -365,10 +365,20 @@ Rules:
   as a conflict is being removed entirely (converted to rest), not modified into
   a smaller version of itself. Use "replace"/"decrease" only for ordinary
   performance-based suggestions unrelated to a detected conflict.
-- Only propose changes where you see clear evidence (e.g. 2+ missed sessions, 
-  consistent HR too high, pace trend worsening).
+- CRITICAL — no-data rule: if RECENT ACTIVITIES is empty or covers fewer than
+  3 sessions, you CANNOT rely on training-load heuristics. In this case,
+  athlete notes are your ONLY signal. If they mention illness, injury, travel,
+  or returning to training, you MUST generate proposed_changes for the next
+  7 days even without Garmin data — convert any intensity sessions (tempo,
+  intervals, threshold, Z4/Z5 power) to easy alternatives, and flag any
+  session that conflicts with stated unavailability (holiday, travel, etc).
+  Do NOT return an empty proposed_changes when notes signal a problem and
+  there is no Garmin data to contradict them.
+- Only propose changes where you see clear evidence (e.g. 2+ missed sessions,
+  consistent HR too high, pace trend worsening, or explicit athlete note).
 - Keep proposed_changes to max 6 entries — quality over quantity.
-- proposed_changes may be empty [] if training is on track.
+- proposed_changes may be empty [] ONLY if training is genuinely on track
+  AND no athlete notes signal illness, injury, travel, or return to training.
 - Suggestions should prioritise the nearest race target.
 - Race awareness: if a race in RACE TARGETS above is NOT reflected in the current
   plan structure (e.g. it was added after the plan was built), you may propose
