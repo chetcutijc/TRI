@@ -319,10 +319,6 @@ def main():
 
     coaching = json.loads(COACHING_FILE.read_text())
     proposed = coaching.get("proposed_changes", [])
-    if not proposed:
-        print("No proposed changes in ai_coaching.json — nothing to apply.")
-        ICS_OUT.unlink(missing_ok=True)
-        return
 
     plan: list = json.loads(PLAN_FILE.read_text())
     if isinstance(plan, dict):
@@ -413,22 +409,28 @@ def main():
         applied.append(change)
         print(f"  {ct.upper():8s} {date_str} {discipline}: {change.get('proposed_session','')[:60]}")
 
-    # Apply deterministic note-driven overrides first (holidays, easy windows)
+    # Apply deterministic note-driven overrides first (holidays, easy windows).
+    # This runs even when the AI returned 0 proposed changes.
     plan, note_changes = apply_note_overrides(plan)
     all_applied = note_changes + applied
 
-    # Write updated plan back
-    PLAN_FILE.write_text(json.dumps(plan, indent=2, ensure_ascii=False))
-    print(f"\nPlan updated → {PLAN_FILE}")
+    if not all_applied:
+        print("Nothing to apply — plan unchanged.")
+        ICS_OUT.unlink(missing_ok=True)
+    else:
+        # Write updated plan back
+        PLAN_FILE.write_text(json.dumps(plan, indent=2, ensure_ascii=False))
+        print(f"\nPlan updated → {PLAN_FILE}")
     print(f"Note-driven: {len(note_changes)}  |  AI-applied: {len(applied)}  |  AI-skipped: {len(skipped)}")
 
     # Write ICS of changed sessions
     write_ics(all_applied)
 
-    # Mark the coaching json as applied so the dashboard can show the right state
-    coaching["applied_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
-    coaching["applied_count"] = len(all_applied)
-    COACHING_FILE.write_text(json.dumps(coaching, indent=2))
+    # Stamp the coaching json so the dashboard can show applied state
+    if COACHING_FILE.exists():
+        coaching["applied_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        coaching["applied_count"] = len(all_applied)
+        COACHING_FILE.write_text(json.dumps(coaching, indent=2))
 
 
 if __name__ == "__main__":
