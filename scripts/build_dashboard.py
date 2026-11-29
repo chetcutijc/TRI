@@ -16,6 +16,14 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
 from plotly.subplots import make_subplots
+from html import escape as _esc
+
+# Shared with the AI coach: training-gap detection and API error hints.
+try:
+    import ai_coaching as coach
+except Exception as _e:   # the dashboard must still build if this ever breaks
+    coach = None
+    print(f"WARNING: could not import ai_coaching ({_e}); no break banner this build")
 
 # ── NaN-safe round() ──────────────────────────────────────────────────────────
 # Plain round(nan) with no ndigits raises "ValueError: cannot convert float NaN
@@ -1984,75 +1992,151 @@ function triggerAIOnly() {{
 """
 
 
-def coaching_html(coaching):
-    """Renders the AI coaching summary + suggestions card.
-    Proposed changes themselves are shown in the unified Training Plan table
-    below (highlighted rows), not duplicated here."""
-    if not coaching or not coaching.get("summary"):
-        return """<div style="background:#f8f8fc;border-radius:12px;padding:20px 24px;color:#9a9aaa;font-size:.88em">
-            No AI coaching data yet — analysis runs on Saturday syncs.<br>
-            Make sure <code>ANTHROPIC_API_KEY</code> is set in your repo secrets.
-        </div>"""
+def live_training_gap(plan_full):
+    """Training-continuity status recomputed on every build with the same logic
+    the AI coach uses, so the break banner is as fresh as the last Garmin sync
+    (the AI's own copy is only as fresh as its last run)."""
+    if coach is None:
+        return None
+    try:
+        acts     = json.loads(DATA_FILE.read_text()) if DATA_FILE.exists() else {}
+        wellness = json.loads(WELLNESS_FILE.read_text()) if WELLNESS_FILE.exists() else {}
+        today    = dt.date.today()
+        horizon  = (today + dt.timedelta(weeks=4)).isoformat()
+        sessions = plan_full.values() if isinstance(plan_full, dict) else (plan_full or [])
+        planned  = {s.get("discipline") for s in sessions
+                    if isinstance(s, dict) and today.isoformat() <= str(s.get("date", "")) <= horizon}
+        return coach.detect_training_gap(coach.session_rows(acts, today), wellness, planned, today)
+    except Exception as e:
+        print(f"WARNING: training-gap check failed: {e}")
+        return None
 
-    gen_at      = coaching.get("generated_at","")[:10]
-    summary     = coaching.get("summary","")
-    suggestions = coaching.get("suggestions", [])
+
+def gap_banner_html(gap):
+    """Break / comeback / single-discipline notice. Empty when training is normal."""
+    if not gap:
+        return ""
+    phase = gap.get("phase")
+    if phase == "on_break":
+        rgb, color, icon = "245,158,11", "#fbbf24", "⏸️"
+        sub = (gap.get("data_note", "") + " The AI coach rebuilds the coming weeks from your "
+               "pre-break fitness, not from where the plan has got to.")
+    elif phase == "returning":
+        n = gap.get("sessions_since_return", 0)
+        rgb, color, icon = "99,102,241", "#a5b4fc", "↗️"
+        sub = (f"{n} session{'s' if n != 1 else ''} since you came back. Load ramps up gradually "
+               "from your pre-break level; intensity returns last.")
+    elif phase == "no_history":
+        rgb, color, icon = "139,148,158", "#c9d1d9", "❔"
+        sub = gap.get("data_note", "")
+    elif gap.get("stale_disciplines"):
+        rgb, color, icon = "245,158,11", "#fbbf24", "⚠️"
+        sub = "The AI coach rebuilds that discipline gradually on its own."
+    else:
+        return ""
+    return f"""<div style="background:rgba({rgb},.10);border:1px solid rgba({rgb},.35);
+                border-radius:10px;padding:12px 14px;margin-bottom:14px">
+        <div style="font-weight:700;color:{color};font-size:.9em">{icon} {_esc(gap.get('headline', ''))}</div>
+        {f'<div style="color:var(--muted);font-size:.8em;line-height:1.5;margin-top:4px">{_esc(sub.strip())}</div>' if sub.strip() else ''}
+    </div>"""
+
+
+def _day_label(iso):
+    """'2026-11-29' -> '29 Nov' (falls back to the raw text)."""
+    try:
+        d = dt.date.fromisoformat(iso[:10])
+        return f"{d.day} {d.strftime('%b')}"
+    except (TypeError, ValueError):
+        return iso or ""
+
+
+def coaching_html(coaching, gap=None):
+    """AI coaching card: live break banner, failure notice (with the API's
+    reason and how to fix it), assessment and suggestions. The plan changes
+    themselves are highlighted in the Training Plan table, not repeated here."""
+    coaching = coaching or {}
+    banner   = gap_banner_html(gap)
+    gen_at   = _day_label(coaching.get("generated_at") or "")
+    err      = coaching.get("error")
+    summary  = (coaching.get("summary") or "").strip()
+    card     = ('<div style="background:var(--surface);border:1px solid var(--border);'
+                'border-radius:14px;padding:20px 24px;margin-bottom:8px">')
+
+    if err:
+        hint = coaching.get("error_hint") or (coach.error_hint(err) if coach else "")
+        return card + banner + f"""
+        <div style="background:rgba(239,68,68,.10);border:1px solid rgba(239,68,68,.35);
+                    border-radius:10px;padding:12px 14px">
+            <div style="font-weight:700;color:#f87171;font-size:.9em">⚠️ AI analysis failed{f' · {gen_at}' if gen_at else ''}: plan not reviewed</div>
+            <div style="font-family:ui-monospace,Menlo,monospace;font-size:.76em;color:var(--text);
+                        margin-top:6px;word-break:break-word">{_esc(err)}</div>
+            {f'<div style="font-size:.8em;color:var(--muted);line-height:1.5;margin-top:6px">{_esc(hint)}</div>' if hint else ''}
+        </div></div>"""
+
+    if not summary:
+        return card + banner + """<div style="color:var(--muted);font-size:.86em">
+            No AI analysis yet. It runs on Saturday syncs, or tap <strong>Run AI Analysis Now</strong> below.
+        </div></div>"""
+
+    window = coaching.get("analysis_window") or (
+        f"{coaching['weeks_analysed']}-week analysis" if coaching.get("weeks_analysed") else "")
+    suggestions = [s for s in coaching.get("suggestions", []) if s]
     changes     = coaching.get("proposed_changes", [])
+    phase       = (coaching.get("gap") or gap or {}).get("phase")
 
     sugg_html = "".join(f"""
         <div style="display:flex;gap:12px;margin-bottom:12px;align-items:flex-start">
-            <span style="background:#5B6EF5;color:#fff;border-radius:50%;
+            <span style="background:var(--accent);color:#fff;border-radius:50%;
                          width:22px;height:22px;display:flex;align-items:center;
                          justify-content:center;font-size:.72em;font-weight:800;
                          flex-shrink:0;margin-top:1px">{i+1}</span>
-            <span style="font-size:.88em;line-height:1.5;color:#2c2c34">{s}</span>
-        </div>""" for i, s in enumerate(suggestions) if s)
+            <span style="font-size:.88em;line-height:1.5;color:var(--text)">{s}</span>
+        </div>""" for i, s in enumerate(suggestions))
 
     if changes:
-        changes_note = f"""<div style="background:#eef0fd;border-radius:8px;
-            padding:12px 16px;font-size:.85em;color:#5B6EF5;margin-top:12px;
-            display:flex;align-items:center;gap:8px">
-            📋 <strong>{len(changes)} plan adjustment{'s' if len(changes)!=1 else ''} proposed</strong>
-            — see highlighted rows in the Training Plan table below.
-            Download the ICS from there, or run <strong>Apply AI Coaching</strong>
-            in GitHub Actions to update the dashboard too.
+        verb = "applied" if coaching.get("applied_at") else "proposed"
+        changes_note = f"""<div style="background:rgba(99,102,241,.12);border-radius:8px;
+            padding:12px 16px;font-size:.85em;color:#a5b4fc;margin-top:12px">
+            📋 <strong>{len(changes)} plan change{'s' if len(changes) != 1 else ''} {verb}</strong>
+            (highlighted in the Training Plan below).
+        </div>"""
+    elif phase in ("on_break", "returning"):
+        changes_note = """<div style="background:rgba(245,158,11,.10);border-radius:8px;
+            padding:12px 16px;font-size:.85em;color:#fbbf24;margin-top:12px">
+            No plan changes came back from this analysis. Tap Run AI Analysis Now to rebuild the plan.
         </div>"""
     else:
-        changes_note = """<div style="background:#e8f9f5;border-radius:8px;
-            padding:12px 16px;font-size:.85em;color:#00A888;margin-top:12px">
-            ✅ No plan adjustments proposed — training looks on track for this period.
+        changes_note = """<div style="background:rgba(16,185,129,.12);border-radius:8px;
+            padding:12px 16px;font-size:.85em;color:#34d399;margin-top:12px">
+            ✅ No plan changes needed this week.
         </div>"""
 
     # Countdown chip per upcoming race — works with any number of races
-    _palette = ["#FF7A59", "#5B6EF5", "#00C2A8", "#FFC75A", "#9B7DFF"]
+    _palette = ["#FF7A59", "#818cf8", "#00C2A8", "#FFC75A", "#9B7DFF"]
     countdown_cards = ""
     for i, r in enumerate([x for x in RACES if days_until(x["date"]) >= 0][:4]):
         d = days_until(r["date"])
         countdown_cards += f"""<div style="text-align:center">
             <div style="font-size:1.1em;font-weight:800;color:{_palette[i % len(_palette)]}">{d}</div>
-            <div style="font-size:.65em;color:#9a9aaa;text-transform:uppercase">days to {r['name'][:18]}</div>
+            <div style="font-size:.65em;color:var(--muted);text-transform:uppercase">days to {r['name'][:18]}</div>
         </div>"""
     if not countdown_cards:
-        countdown_cards = '<div style="font-size:.75em;color:#9a9aaa">No upcoming races</div>'
+        countdown_cards = '<div style="font-size:.75em;color:var(--muted)">No upcoming races</div>'
 
-    return f"""
-    <div style="background:#fff;border-radius:14px;padding:20px 24px;
-                box-shadow:0 1px 3px rgba(20,20,40,.06);margin-bottom:8px">
+    return card + banner + f"""
         <div style="display:flex;justify-content:space-between;
                     align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:14px">
             <div>
-                <div style="font-size:.95em;font-weight:700;color:#1a1a22">Weekly Assessment</div>
-                <div style="font-size:.78em;color:#9a9aaa">Generated {gen_at} · Claude {coaching.get('weeks_analysed',4)}-week analysis</div>
+                <div style="font-size:.95em;font-weight:700;color:var(--text)">Weekly Assessment</div>
+                <div style="font-size:.78em;color:var(--muted)">Generated {gen_at}{f' · {_esc(window)}' if window else ''}</div>
             </div>
             <div style="display:flex;gap:16px">
                 {countdown_cards}
             </div>
         </div>
-        <p style="font-size:.88em;line-height:1.6;color:#2c2c34;
-                  border-left:3px solid #5B6EF5;padding-left:12px;margin-bottom:16px">{summary}</p>
-        <div style="font-size:.85em;font-weight:700;color:#1a1a22;margin-bottom:10px">
-            💡 Coaching Suggestions
-        </div>
+        <p style="font-size:.88em;line-height:1.6;color:var(--text);
+                  border-left:3px solid var(--accent);padding-left:12px;margin-bottom:16px">{summary}</p>
+        {'<div style="font-size:.85em;font-weight:700;color:var(--text);margin-bottom:10px">💡 Coaching Suggestions</div>' if sugg_html else ''}
         {sugg_html}
         {changes_note}
     </div>"""
@@ -2268,10 +2352,12 @@ def build_ics_content(changes, gen_at=""):
     return "\r\n".join(lines)
 
 
-def status_strip_html(races, race_conflicts, coaching):
-    """One-glance status bar: next race, conflicts, pending AI suggestions.
+def status_strip_html(races, race_conflicts, coaching, gap=None):
+    """One-glance status bar: next race, training break, conflicts, AI status.
     Sits right at the top so the important stuff doesn't require scrolling."""
     chips = []
+    coaching = coaching or {}
+    phase = (gap or {}).get("phase")
 
     upcoming = [r for r in races if days_until(r["date"]) >= 0]
     if upcoming:
@@ -2285,6 +2371,23 @@ def status_strip_html(races, race_conflicts, coaching):
             f'</div>'
         )
 
+    if phase == "on_break":
+        chips.append(
+            f'<div class="status-chip" style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35)">'
+            f'<span style="font-size:1.1em">\u23f8\ufe0f</span>'
+            f'<span style="font-weight:700;color:#fbbf24">{gap.get("days_since_last_session")}d</span>'
+            f'<span style="color:#8b949e;font-size:.82em">since last swim/bike/run</span>'
+            f'</div>'
+        )
+    elif phase == "returning":
+        chips.append(
+            f'<div class="status-chip" style="background:rgba(99,102,241,.15);border:1px solid rgba(99,102,241,.3)">'
+            f'<span style="font-size:1.1em">\u2197\ufe0f</span>'
+            f'<span style="color:#a5b4fc;font-size:.82em;font-weight:600">'
+            f'Rebuild wk {gap.get("rebuild_week")}/{gap.get("rebuild_weeks")}</span>'
+            f'</div>'
+        )
+
     if race_conflicts:
         chips.append(
             f'<div class="status-chip" style="background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3)">'
@@ -2294,16 +2397,25 @@ def status_strip_html(races, race_conflicts, coaching):
             f'</div>'
         )
 
-    pending = (coaching or {}).get("proposed_changes", [])
-    if pending:
+    pending = coaching.get("proposed_changes", [])
+    if coaching.get("error"):
+        chips.append(
+            f'<div class="status-chip" style="background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3)">'
+            f'<span style="font-size:1.1em">\U0001F916</span>'
+            f'<span style="color:#f87171;font-size:.82em;font-weight:600">AI analysis failed</span>'
+            f'</div>'
+        )
+    elif pending:
+        label = "plan change" if coaching.get("applied_at") else "AI suggestion"
+        state = "applied" if coaching.get("applied_at") else "pending"
         chips.append(
             f'<div class="status-chip" style="background:rgba(99,102,241,.15);border:1px solid rgba(99,102,241,.3)">'
             f'<span style="font-size:1.1em">\U0001F916</span>'
             f'<span style="font-weight:700;color:#818cf8">{len(pending)}</span>'
-            f'<span style="color:#8b949e;font-size:.82em">AI suggestion{"s" if len(pending)!=1 else ""} pending</span>'
+            f'<span style="color:#8b949e;font-size:.82em">{label}{"s" if len(pending)!=1 else ""} {state}</span>'
             f'</div>'
         )
-    elif coaching and coaching.get("summary"):
+    elif coaching.get("summary") and phase not in ("on_break", "returning"):
         chips.append(
             f'<div class="status-chip" style="background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.3)">'
             f'<span style="font-size:1.1em">\u2705</span>'
@@ -2976,7 +3088,7 @@ def this_week_html(plan_full, df):
     return f'<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-bottom:4px">{days_html}</div>'
 
 
-def build_html(df, plan, wellness, plan_sessions, manual_log, plan_full=None, coaching=None):
+def build_html(df, plan, wellness, plan_sessions, manual_log, plan_full=None, coaching=None, gap=None):
     OUT_HTML.parent.mkdir(exist_ok=True)
     if df.empty:
         OUT_HTML.write_text("<h1>No data yet</h1>")
@@ -3188,7 +3300,7 @@ h2{{font-size:1.05em;margin:32px 0 6px;font-weight:800;color:var(--text);
 </div>
 <p id="sync-status" style="font-size:.76em;color:#9a9aaa;margin:-4px 0 12px"></p>
 
-{status_strip_html(RACES, race_conflicts, coaching)}
+{status_strip_html(RACES, race_conflicts, coaching, gap)}
 
 <script>
 // Shared GitHub API helpers used by Sync Now, Apply to Dashboard, and the Race Manager.
@@ -3326,8 +3438,8 @@ function applyToDashboard() {{
 {adherence_html(coaching, df) or ""}
 
 <h2>🤖 AI Coaching</h2>
-<p class="subtext">Claude analyses your last 4 weeks vs the plan every Saturday. Proposed changes are auto-applied and shown highlighted in the Training Plan.</p>
-{coaching_html(coaching)}
+<p class="subtext">Claude compares your last 14 days of Garmin sessions with the plan every Saturday, on Run AI Analysis Now, and when you log a session after a break. After 7+ days without a swim, bike or run, it checks your watch's sleep data to tell a real break from a broken sync, then rebuilds the coming weeks from your pre-break fitness. Changes are auto-applied and highlighted in the Training Plan.</p>
+{coaching_html(coaching, gap)}
 
 <h2>🗣️ Tell Your Coach</h2>
 {athlete_notes_manager_html()}
@@ -3443,7 +3555,7 @@ function applyToDashboard() {{
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def build_print_html(df, plan, wellness, plan_sessions, manual_log, plan_full=None, coaching=None):
+def build_print_html(df, plan, wellness, plan_sessions, manual_log, plan_full=None, coaching=None, gap=None):
     """
     Builds docs/print.html — the source for the emailed PDF.
 
@@ -3561,7 +3673,16 @@ def build_print_html(df, plan, wellness, plan_sessions, manual_log, plan_full=No
 
     # ── AI coaching summary + suggestions ────────────────────────────────────
     coaching_html_block = ""
-    if coaching and coaching.get("summary"):
+    gap_line = ""
+    if gap and gap.get("headline") and (gap.get("phase") != "active" or gap.get("stale_disciplines")):
+        gap_line = (f'<p style="font-size:8.5pt;font-weight:700;color:#b45309;margin-bottom:4pt">'
+                    f'{_esc(gap["headline"])}</p>')
+    if coaching and coaching.get("error"):
+        coaching_html_block = f"""
+        <h2>🤖 AI Coaching</h2>
+        {gap_line}
+        <p style="font-size:8.5pt;color:#b91c1c">AI analysis failed, so the plan was not reviewed: {_esc(coaching['error'])}</p>"""
+    elif coaching and coaching.get("summary"):
         suggestions = coaching.get("suggestions", [])
         changes     = coaching.get("proposed_changes", [])
         sugg_rows = "".join(f"<li>{s}</li>" for s in suggestions if s)
@@ -3575,7 +3696,7 @@ def build_print_html(df, plan, wellness, plan_sessions, manual_log, plan_full=No
                 <td style="text-align:center">{c.get('change_type','').upper()}</td>
             </tr>""" for c in changes)
             change_rows = f"""
-            <p class="subtext">Proposed plan changes (review on the website, apply via "Apply to Dashboard"):</p>
+            <p class="subtext">Plan changes made by the AI coach (highlighted on the dashboard):</p>
             <table class="t">
                 <tr><th>Date</th><th>Discipline</th><th>Proposed</th><th>Type</th></tr>
                 {rows}
@@ -3583,6 +3704,7 @@ def build_print_html(df, plan, wellness, plan_sessions, manual_log, plan_full=No
 
         coaching_html_block = f"""
         <h2>🤖 AI Coaching</h2>
+        {gap_line}
         <p style="font-size:8.5pt;line-height:1.5;border-left:2pt solid #5B6EF5;padding-left:8pt">{coaching['summary']}</p>
         {f'<ul class="sugg">{sugg_rows}</ul>' if sugg_rows else ''}
         {change_rows}"""
@@ -3666,20 +3788,37 @@ ul.sugg {{ margin: 6pt 0 6pt 14pt; font-size: 8.5pt; line-height: 1.6; }}
     print(f"Print HTML built at {OUT_PRINT}")
 
 
-def coaching_email_text(coaching):
+def coaching_email_text(coaching, gap=None):
     """Returns a plain-text coaching summary for inclusion in the email."""
-    if not coaching or not coaching.get("summary"):
+    coaching = coaching or {}
+    err = coaching.get("error")
+    if not err and not coaching.get("summary"):
         return ""
     lines = []
     lines.append("=" * 60)
     lines.append("🤖 AI COACHING REPORT")
-    lines.append(f"   Generated: {coaching.get('generated_at','')[:10]}")
+    lines.append(f"   Generated: {(coaching.get('generated_at') or '')[:10]}")
     upcoming = [r for r in RACES if days_until(r["date"]) >= 0][:4]
     if upcoming:
         lines.append("   " + "  |  ".join(
             f"{days_until(r['date'])} days to {r['name']}" for r in upcoming))
     lines.append("=" * 60)
     lines.append("")
+    g = gap or coaching.get("gap") or {}
+    if g.get("headline") and (g.get("phase") != "active" or g.get("stale_disciplines")):
+        lines.append(f"TRAINING STATUS: {g['headline']}")
+        if g.get("data_note"):
+            lines.append(f"  {g['data_note']}")
+        lines.append("")
+    if err:
+        hint = coaching.get("error_hint") or (coach.error_hint(err) if coach else "")
+        lines.append("⚠️ AI ANALYSIS FAILED: your plan was not reviewed.")
+        lines.append(f"  Error: {err}")
+        if hint:
+            lines.append(f"  Fix:   {hint}")
+        lines.append("")
+        lines.append("=" * 60)
+        return "\n".join(lines)
     lines.append("OVERALL ASSESSMENT:")
     lines.append(coaching.get("summary",""))
     lines.append("")
@@ -3691,20 +3830,19 @@ def coaching_email_text(coaching):
     lines.append("")
     changes = coaching.get("proposed_changes", [])
     if changes:
-        lines.append("PROPOSED PLAN ADJUSTMENTS (suggestions only — not auto-applied):")
+        lines.append("PLAN CHANGES (applied automatically, highlighted on the dashboard):")
         for c in changes:
             lines.append(f"  • {c.get('date','')} [{c.get('discipline','').replace('_',' ').upper()}]")
             lines.append(f"    Current:  {c.get('current_session','')}")
             lines.append(f"    Proposed: {c.get('proposed_session','')}")
             lines.append(f"    Reason:   {c.get('reason','')}")
             lines.append("")
-        lines.append("  → Open the dashboard website to review the unified")
-        lines.append("    plan table (highlighted rows = AI proposals).")
-        lines.append("  → Download ICS from the website to update your phone calendar.")
-        lines.append("  → Tap 'Sync Now' then 'Apply to Dashboard' on the website to")
-        lines.append("    update plan_full.json so changes show on the dashboard too.")
+        lines.append("  → The adjusted sessions are highlighted in the dashboard's")
+        lines.append("    Training Plan; the attached .ics adds them to your calendar.")
+    elif g.get("phase") in ("on_break", "returning"):
+        lines.append("No plan changes came back from this analysis. Run it again from the dashboard.")
     else:
-        lines.append("✅ No plan adjustments proposed — training is on track.")
+        lines.append("✅ No plan changes needed this week.")
     lines.append("")
     lines.append("=" * 60)
     return "\n".join(lines)
@@ -3718,12 +3856,12 @@ def main():
     plan_full     = load_plan_full()
     manual_log    = load_manual_log()
     coaching      = load_coaching()
-    build_html(df, plan, wellness, plan_sessions, manual_log, plan_full, coaching)
-    build_print_html(df, plan, wellness, plan_sessions, manual_log, plan_full, coaching)
-    # Write coaching email text for use in email step
-    email_coaching = coaching_email_text(coaching)
-    if email_coaching:
-        Path("data/coaching_email.txt").write_text(email_coaching)
+    gap           = live_training_gap(plan_full)
+    build_html(df, plan, wellness, plan_sessions, manual_log, plan_full, coaching, gap)
+    build_print_html(df, plan, wellness, plan_sessions, manual_log, plan_full, coaching, gap)
+    # Write coaching email text for use in email step. Always overwrite (even
+    # with nothing) so an old report never rides along in a new email.
+    Path("data/coaching_email.txt").write_text(coaching_email_text(coaching, gap))
 
     # Write a physical .ics file for the AI's proposed changes so it can be
     # emailed as an attachment — Mail's "Add All N Events" import flow works

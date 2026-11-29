@@ -340,6 +340,17 @@ def apply_change(session: dict, change: dict) -> dict:
             + (s.get("notes") or "")
         )
 
+    # Return-to-training rebuilds give the new session length. Without this the
+    # plan (and the Today card) would still show e.g. the original 180-min long run.
+    new_dur = change.get("proposed_duration_min")
+    if (ct in ("replace", "decrease", "increase")
+            and isinstance(new_dur, (int, float)) and not isinstance(new_dur, bool)
+            and 0 < new_dur <= 600):
+        s["duration_min"] = int(round(new_dur))
+        s["distance"] = None            # the old distance belonged to the old session
+        if ct == "replace":
+            s["pace"] = s["power"] = None   # targets now live in the proposed text
+
     return s
 
 
