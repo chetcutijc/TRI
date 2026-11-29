@@ -607,10 +607,10 @@ def _evaluate(ps, act, disc):
 # ── Chart builders ───────────────────────────────────────────────────────────
 def STYLE():
     return dict(
-        plot_bgcolor="white", paper_bgcolor="white",
-        font=dict(family="-apple-system,Helvetica,Arial,sans-serif", size=12, color="#2c2c34"),
-        title_font=dict(size=14, color="#1a1a22"),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, font=dict(size=10)),
+        plot_bgcolor="#161b22", paper_bgcolor="#161b22",
+        font=dict(family="-apple-system,Helvetica,Arial,sans-serif", size=12, color="#8b949e"),
+        title_font=dict(size=14, color="#e6edf3"),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, font=dict(size=10, color="#8b949e")),
         hovermode="x unified", height=300,
         margin=dict(l=44, r=28, t=48, b=36),
     )
@@ -631,7 +631,7 @@ def chart_volume(weekly):
         return None
     fig.update_layout(barmode="stack", title="Weekly Volume (min)", **STYLE())
     fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(showgrid=True, gridcolor="#f0f0f5")
+    fig.update_yaxes(showgrid=True, gridcolor="#21262d")
     return fig
 
 
@@ -658,7 +658,7 @@ def chart_load_and_hr(weekly, df):
                       secondary_y=True)
         hr_added = True
     fig.update_layout(title="Training Load & Avg HR by Discipline", **STYLE())
-    fig.update_yaxes(title_text="Load", secondary_y=False, showgrid=True, gridcolor="#f0f0f5")
+    fig.update_yaxes(title_text="Load", secondary_y=False, showgrid=True, gridcolor="#21262d")
     if hr_added:
         fig.update_yaxes(title_text="Avg HR (bpm)", secondary_y=True, showgrid=False)
     fig.update_xaxes(showgrid=False)
@@ -760,7 +760,7 @@ def chart_pace_trends(trends):
     fig.update_layout(title="Pace & Power Trends", **STYLE())
     fig.update_yaxes(
         title_text="Pace (min/km or min/100m — lower is faster)",
-        secondary_y=False, showgrid=True, gridcolor="#f0f0f5",
+        secondary_y=False, showgrid=True, gridcolor="#21262d",
         autorange="reversed",
         tickformat=".2f",
     )
@@ -796,7 +796,7 @@ def chart_distance_trends(trends):
         return None
     fig.update_layout(title="Avg Session Distance per Week", **STYLE())
     fig.update_yaxes(title_text="Run (km) / Swim (m)", secondary_y=False,
-                     showgrid=True, gridcolor="#f0f0f5")
+                     showgrid=True, gridcolor="#21262d")
     fig.update_yaxes(title_text="Bike (km)", secondary_y=True, showgrid=False)
     fig.update_xaxes(showgrid=False)
     return fig
@@ -815,7 +815,7 @@ def chart_on_target(ontarget):
     fig.add_hline(y=80, line_dash="dot", line_color="#00C2A8", annotation_text="80% target")
     fig.update_layout(title="On-Target % vs Plan", yaxis_range=[0, 110], **STYLE())
     fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(showgrid=True, gridcolor="#f0f0f5")
+    fig.update_yaxes(showgrid=True, gridcolor="#21262d")
     return fig
 
 
@@ -832,7 +832,7 @@ def chart_sleep(wellness):
     fig.add_hline(y=7, line_dash="dot", line_color="#888", annotation_text="7h target")
     fig.update_layout(title="Sleep Duration", yaxis_title="Hours", **STYLE())
     fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(showgrid=True, gridcolor="#f0f0f5")
+    fig.update_yaxes(showgrid=True, gridcolor="#21262d")
     return fig
 
 
@@ -1860,8 +1860,8 @@ def athlete_notes_manager_html():
     notes_html = ""
     if recent_sorted:
         rows = "".join(f"""<div style="display:flex;justify-content:space-between;
-                align-items:baseline;padding:6px 0;border-bottom:1px solid #f5f5f8;font-size:.82em">
-            <span><strong style="color:#9a9aaa">{n.get('date','')}</strong> — {n.get('text','')}</span>
+                align-items:baseline;padding:6px 0;border-bottom:1px solid #21262d;font-size:.82em">
+            <span><strong style="color:#8b949e">{n.get('date','')}</strong> — {n.get('text','')}</span>
         </div>""" for n in recent_sorted)
         notes_html = f"""<div style="margin-top:10px">
             <div style="font-size:.75em;font-weight:600;color:#6b6b78;margin-bottom:4px">
@@ -1873,9 +1873,8 @@ def athlete_notes_manager_html():
         notes_html = '<p class="subtext" style="margin-top:8px">No active notes. Anything you add here is used by AI Coaching for 14 days.</p>'
 
     return f"""
-<div style="background:#fff;border-radius:14px;padding:18px 20px;
-            box-shadow:0 1px 3px rgba(20,20,40,.06);margin-bottom:16px">
-    <div style="font-size:.92em;font-weight:800;margin-bottom:4px">🗣️ Tell Your Coach</div>
+<div style="background:#161b22;border:1px solid #21262d;border-radius:14px;padding:18px 20px;margin-bottom:16px">
+    <div style="font-size:.92em;font-weight:800;margin-bottom:4px;color:#e6edf3">🗣️ Tell Your Coach</div>
     <p class="subtext" style="margin:0 0 10px">
         Add context Claude can't see in your Garmin data — illness, travel, life stress,
         an injury niggle. This gets factored into the next AI Coaching run.
@@ -2279,36 +2278,36 @@ def status_strip_html(races, race_conflicts, coaching):
         nxt = upcoming[0]
         d = days_until(nxt["date"])
         chips.append(
-            f'<div class="status-chip" style="background:#eef0fd">'
+            f'<div class="status-chip" style="background:rgba(99,102,241,.15);border:1px solid rgba(99,102,241,.3)">'
             f'<span style="font-size:1.1em">{nxt["emoji"]}</span>'
-            f'<span style="font-weight:700;color:#5B6EF5">{d}d</span>'
-            f'<span style="color:#6b6b78;font-size:.82em">to {nxt["name"][:20]}</span>'
+            f'<span style="font-weight:700;color:#818cf8">{d}d</span>'
+            f'<span style="color:#8b949e;font-size:.82em">to {nxt["name"][:20]}</span>'
             f'</div>'
         )
 
     if race_conflicts:
         chips.append(
-            f'<div class="status-chip" style="background:#fff5f4">'
+            f'<div class="status-chip" style="background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3)">'
             f'<span style="font-size:1.1em">\u26a0\ufe0f</span>'
-            f'<span style="font-weight:700;color:#c0392b">{len(race_conflicts)}</span>'
-            f'<span style="color:#6b6b78;font-size:.82em">pre-race conflict{"s" if len(race_conflicts)!=1 else ""}</span>'
+            f'<span style="font-weight:700;color:#f87171">{len(race_conflicts)}</span>'
+            f'<span style="color:#8b949e;font-size:.82em">pre-race conflict{"s" if len(race_conflicts)!=1 else ""}</span>'
             f'</div>'
         )
 
     pending = (coaching or {}).get("proposed_changes", [])
     if pending:
         chips.append(
-            f'<div class="status-chip" style="background:#eef0fd">'
+            f'<div class="status-chip" style="background:rgba(99,102,241,.15);border:1px solid rgba(99,102,241,.3)">'
             f'<span style="font-size:1.1em">\U0001F916</span>'
-            f'<span style="font-weight:700;color:#5B6EF5">{len(pending)}</span>'
-            f'<span style="color:#6b6b78;font-size:.82em">AI suggestion{"s" if len(pending)!=1 else ""} pending</span>'
+            f'<span style="font-weight:700;color:#818cf8">{len(pending)}</span>'
+            f'<span style="color:#8b949e;font-size:.82em">AI suggestion{"s" if len(pending)!=1 else ""} pending</span>'
             f'</div>'
         )
     elif coaching and coaching.get("summary"):
         chips.append(
-            f'<div class="status-chip" style="background:#e8f9f5">'
+            f'<div class="status-chip" style="background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.3)">'
             f'<span style="font-size:1.1em">\u2705</span>'
-            f'<span style="color:#00A888;font-size:.82em;font-weight:600">Training on track</span>'
+            f'<span style="color:#34d399;font-size:.82em;font-weight:600">Training on track</span>'
             f'</div>'
         )
 
@@ -2712,7 +2711,7 @@ def compliance_gauges_html(weeks_data):
         gauges += f"""
         <div style="display:flex;flex-direction:column;align-items:center;gap:6px;min-width:100px">
             {svg}
-            <span style="font-size:.8em;color:#aaa">{emoji} {label}</span>
+            <span style="font-size:.8em;color:#8b949e">{emoji} {label}</span>
         </div>"""
 
     return f"""
@@ -2821,6 +2820,162 @@ def race_readiness_gauge_html(compliance_weeks, df, plan_full, races):
 
 
 # ── HTML dashboard ────────────────────────────────────────────────────────────
+def today_section_html(plan_full, df):
+    """Today's planned session(s) + yesterday's Garmin log."""
+    today     = dt.date.today()
+    yesterday = today - dt.timedelta(days=1)
+
+    disc_icon  = {"swimming":"🏊","cycling":"🚴","running":"🏃","rest":"😴","race":"🏁","strength":"💪","other":"⚡"}
+    disc_color = {"swimming":"#38bdf8","cycling":"#f59e0b","running":"#10b981","race":"#818cf8","strength":"#a78bfa"}
+
+    today_planned  = [s for s in (plan_full or []) if s.get("date") == today.isoformat()]
+    today_logged   = df[df["start"].dt.date == today]   if not df.empty else pd.DataFrame()
+    yest_logged    = df[df["start"].dt.date == yesterday] if not df.empty else pd.DataFrame()
+
+    # ── Today block ──────────────────────────────────────────────────────
+    if today_planned:
+        session_cards = ""
+        for s in today_planned:
+            disc    = s.get("discipline","")
+            icon    = disc_icon.get(disc,"⚡")
+            color   = disc_color.get(disc,"#8b949e")
+            summary = s.get("summary","") or disc.title()
+            dur     = s.get("duration_min")
+            dur_str = f"{int(dur)} min" if dur else ""
+            pace    = s.get("pace","") or ""
+            notes   = s.get("notes","") or ""
+            detail  = " · ".join(filter(None,[dur_str,pace]))
+            # Already logged?
+            logged  = not today_logged.empty and not today_logged[today_logged["type"]==disc].empty
+            badge   = ('<span style="background:#10b981;color:#fff;border-radius:4px;'
+                       'padding:1px 7px;font-size:.68em;font-weight:700;margin-left:8px">✓ Logged</span>'
+                       if logged else "")
+            session_cards += f"""
+            <div style="background:#1e2a3a;border-radius:12px;padding:16px 20px;
+                        border-left:4px solid {color};flex:1;min-width:200px">
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+                    <span style="font-size:1.6em">{icon}</span>
+                    <div>
+                        <div style="font-weight:800;font-size:.95em;color:#e6edf3">{summary}{badge}</div>
+                        <div style="font-size:.78em;color:#8b949e;margin-top:2px">{detail}</div>
+                    </div>
+                </div>
+                {f'<div style="font-size:.8em;color:#8b949e;margin-top:4px">{notes}</div>' if notes else ""}
+            </div>"""
+        plan_block = f'<div style="display:flex;gap:12px;flex-wrap:wrap">{session_cards}</div>'
+    else:
+        plan_block = ('<div style="background:#1c2128;border-radius:12px;padding:14px 20px;'
+                      'color:#8b949e;font-size:.9em">😴 Rest day — no sessions planned today.</div>')
+
+    # ── Yesterday block ───────────────────────────────────────────────────
+    if not yest_logged.empty:
+        yest_items = ""
+        for _, row in yest_logged.iterrows():
+            disc  = str(row.get("type",""))
+            icon  = disc_icon.get(disc,"⚡")
+            name  = str(row.get("name", disc.title() or "Session"))[:30]
+            dur   = row.get("duration_min")
+            dur_s = f"{int(dur)} min" if dur and not pd.isna(dur) else ""
+            dist  = ""
+            if disc == "running"  and not pd.isna(row.get("distance_km", float("nan"))):
+                dist = f"{round(float(row['distance_km']),1)} km"
+            elif disc == "swimming" and not pd.isna(row.get("distance_m", float("nan"))):
+                dist = f"{int(row['distance_m'])} m"
+            elif disc == "cycling"  and not pd.isna(row.get("distance_km", float("nan"))):
+                dist = f"{round(float(row['distance_km']),1)} km"
+            detail = " · ".join(filter(None,[dur_s, dist]))
+            yest_items += (f'<div style="font-size:.85em;color:#8b949e">'
+                           f'{icon} {name}'
+                           f'{" — " + detail if detail else ""}</div>')
+        yest_block = (f'<div style="margin-top:14px;padding-top:12px;border-top:1px solid #21262d">'
+                      f'<div style="font-size:.7em;font-weight:700;color:#6b7280;'
+                      f'text-transform:uppercase;letter-spacing:.5px;margin-bottom:7px">Yesterday</div>'
+                      f'<div style="display:flex;flex-direction:column;gap:4px">{yest_items}</div></div>')
+    else:
+        yest_block = (f'<div style="margin-top:14px;padding-top:12px;border-top:1px solid #21262d">'
+                      f'<div style="font-size:.7em;font-weight:700;color:#6b7280;'
+                      f'text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Yesterday</div>'
+                      f'<p style="font-size:.8em;color:#6b7280;margin:0">No Garmin sessions logged yesterday.</p></div>')
+
+    day_str = today.strftime("%A, %d %B %Y")
+    return f"""
+<div style="background:#161b22;border:1px solid #21262d;border-radius:16px;padding:20px 24px;margin-bottom:4px">
+    <div style="font-size:.7em;font-weight:700;color:#8b949e;text-transform:uppercase;
+                letter-spacing:.6px;margin-bottom:14px">📍 {day_str}</div>
+    {plan_block}
+    {yest_block}
+</div>"""
+
+
+def this_week_html(plan_full, df):
+    """Mon–Sun ribbon showing planned vs logged sessions for the current week."""
+    today    = dt.date.today()
+    mon      = today - dt.timedelta(days=today.weekday())
+    week_days = [mon + dt.timedelta(days=i) for i in range(7)]
+
+    disc_icon  = {"swimming":"🏊","cycling":"🚴","running":"🏃","rest":"😴","race":"🏁","strength":"💪"}
+    disc_color = {"swimming":"#38bdf8","cycling":"#f59e0b","running":"#10b981","race":"#818cf8","strength":"#a78bfa"}
+
+    plan_by_date: dict[str, list] = {}
+    for s in (plan_full or []):
+        d = s.get("date","")
+        if d:
+            plan_by_date.setdefault(d, []).append(s)
+
+    logged_by_date: dict[str, list] = {}
+    if not df.empty:
+        for _, row in df.iterrows():
+            d = row["start"].date().isoformat()
+            logged_by_date.setdefault(d, []).append(row)
+
+    days_html = ""
+    for day in week_days:
+        iso     = day.isoformat()
+        is_today  = day == today
+        is_past   = day < today
+
+        planned = plan_by_date.get(iso, [])
+        logged  = logged_by_date.get(iso, [])
+
+        if is_today:
+            bg, border, day_color, num_color = "#1e2a3a", "border:2px solid #6366f1", "#818cf8", "#e6edf3"
+        elif is_past:
+            bg, border, day_color, num_color = "#161b22", "border:1px solid #21262d", "#8b949e", "#8b949e"
+        else:
+            bg, border, day_color, num_color = "#0d1117", "border:1px dashed #21262d", "#6b7280", "#6b7280"
+
+        icons_html = ""
+        if planned:
+            for s in planned[:3]:
+                disc  = s.get("discipline","")
+                icon  = disc_icon.get(disc,"⚡")
+                color = disc_color.get(disc,"#8b949e")
+                match = any(str(r.get("type","")) == disc for r in logged)
+                tick  = "✓" if match and is_past else ""
+                op    = "1" if not is_past or match else "0.35"
+                icons_html += (f'<div style="font-size:1.05em;opacity:{op};'
+                               f'color:{color}" title="{disc.title()}{" "+tick if tick else ""}">'
+                               f'{icon}{tick}</div>')
+        elif logged:
+            for row in logged[:2]:
+                disc  = str(row.get("type",""))
+                icon  = disc_icon.get(disc,"⚡")
+                icons_html += f'<div style="font-size:1.05em" title="{disc.title()} (extra)">{icon}</div>'
+        elif is_past:
+            icons_html = '<div style="font-size:.8em;color:#21262d">—</div>'
+
+        days_html += f"""
+        <div style="background:{bg};{border};border-radius:12px;padding:10px 6px;
+                    display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;flex:1">
+            <div style="font-size:.65em;font-weight:700;color:{day_color};
+                        text-transform:uppercase;letter-spacing:.5px">{day.strftime("%a")}</div>
+            <div style="font-size:.95em;font-weight:800;color:{num_color}">{day.strftime("%-d")}</div>
+            <div style="display:flex;flex-direction:column;align-items:center;gap:2px">{icons_html}</div>
+        </div>"""
+
+    return f'<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-bottom:4px">{days_html}</div>'
+
+
 def build_html(df, plan, wellness, plan_sessions, manual_log, plan_full=None, coaching=None):
     OUT_HTML.parent.mkdir(exist_ok=True)
     if df.empty:
@@ -2916,80 +3071,81 @@ def build_html(df, plan, wellness, plan_sessions, manual_log, plan_full=None, co
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🏊%3C/text%3E%3C/svg%3E">
 <link rel="apple-touch-icon" href="data:image/png;base64,{TOUCH_ICON_B64}">
-<meta name="theme-color" content="#5B6EF5">
+<meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Training">
 <style>
+:root{{
+  --bg:#0d1117;--surface:#161b22;--surface2:#1c2128;--border:#21262d;
+  --text:#e6edf3;--muted:#8b949e;--accent:#6366f1;--accent-soft:rgba(99,102,241,.18);
+  --green:#10b981;--yellow:#f59e0b;--red:#ef4444;
+}}
 *{{box-sizing:border-box;}}
 body{{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
-     max-width:1140px;margin:0 auto;padding:28px 20px 60px;background:#f6f7fb;color:#1a1a22;}}
+     max-width:1140px;margin:0 auto;padding:28px 20px 60px;background:var(--bg);color:var(--text);}}
 .topbar{{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px;}}
 h1{{font-size:1.55em;margin:0;font-weight:800;letter-spacing:-.3px;}}
-.updated{{color:#9a9aaa;font-size:.8em;margin:2px 0 0;}}
+.updated{{color:var(--muted);font-size:.8em;margin:2px 0 0;}}
 .status-strip{{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;}}
-.status-chip{{display:flex;align-items:center;gap:6px;border-radius:20px;
-              padding:7px 14px;box-shadow:0 1px 3px rgba(20,20,40,.06);}}
-.btn{{background:#5B6EF5;color:#fff;border:none;padding:9px 18px;border-radius:8px;
-      font-size:.84em;font-weight:700;cursor:pointer;box-shadow:0 2px 6px rgba(91,110,245,.3);}}
-.btn:hover{{background:#4757d8;}}
+.status-chip{{display:flex;align-items:center;gap:6px;border-radius:20px;padding:7px 14px;}}
+.btn{{background:var(--accent);color:#fff;border:none;padding:9px 18px;border-radius:8px;
+      font-size:.84em;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(99,102,241,.35);}}
+.btn:hover{{background:#4f46e5;}}
 /* stat cards */
 .stats{{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:16px 0;}}
-.card{{background:#fff;border-radius:12px;padding:14px 10px;
-       box-shadow:0 1px 3px rgba(20,20,40,.06);text-align:center;}}
-.card .num{{font-size:1.45em;font-weight:800;color:#1a1a22;}}
-.card .label{{font-size:.68em;color:#9a9aaa;margin-top:2px;font-weight:600;
+.card{{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 10px;text-align:center;}}
+.card .num{{font-size:1.45em;font-weight:800;color:var(--text);}}
+.card .label{{font-size:.68em;color:var(--muted);margin-top:2px;font-weight:600;
               text-transform:uppercase;letter-spacing:.3px;}}
 /* race cards */
 .races{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:16px 0;}}
-.race-card{{background:#fff;border-radius:12px;padding:16px 18px;
-            box-shadow:0 1px 3px rgba(20,20,40,.06);}}
+.race-card{{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px;}}
 .race-emoji{{font-size:1.6em;}}
 .race-name{{font-weight:700;font-size:1em;margin:4px 0 2px;}}
-.race-date{{color:#9a9aaa;font-size:.8em;}}
+.race-date{{color:var(--muted);font-size:.8em;}}
 .race-days{{font-size:1.3em;font-weight:800;margin:6px 0 4px;}}
-.race-dist{{font-size:.8em;color:#1a1a22;font-weight:700;margin-bottom:2px;}}
-.race-targets{{font-size:.78em;color:#5B6EF5;font-weight:600;}}
-.race-note{{font-size:.72em;color:#9a9aaa;margin-top:2px;}}
+.race-dist{{font-size:.8em;color:var(--text);font-weight:700;margin-bottom:2px;}}
+.race-targets{{font-size:.78em;color:#818cf8;font-weight:600;}}
+.race-note{{font-size:.72em;color:var(--muted);margin-top:2px;}}
 /* discipline grid */
 .disc-grid{{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:14px 0;}}
-.disc-block{{background:#fff;border-radius:12px;padding:14px 14px 12px;
-             box-shadow:0 1px 3px rgba(20,20,40,.06);}}
+.disc-block{{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 14px 12px;}}
 .disc-title{{font-weight:800;font-size:.9em;margin-bottom:10px;}}
-.disc-count{{font-weight:400;color:#9a9aaa;font-size:.82em;margin-left:6px;}}
+.disc-count{{font-weight:400;color:var(--muted);font-size:.82em;margin-left:6px;}}
 .disc-stats{{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}}
-.disc-stats .card{{box-shadow:none;background:#f8f8fc;padding:10px 6px;}}
-@media(max-width:700px){{
-  .disc-grid{{grid-template-columns:1fr;}}
-}}
-/* charts — 2 column grid on desktop, 1 column on mobile */
+.disc-stats .card{{background:var(--bg);padding:10px 6px;}}
+@media(max-width:700px){{.disc-grid{{grid-template-columns:1fr;}}}}
+/* charts */
 .chart-grid{{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;}}
-.chart-cell{{background:#fff;border-radius:12px;padding:6px 10px;
-             box-shadow:0 1px 3px rgba(20,20,40,.06);overflow:hidden;}}
+.chart-cell{{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:6px 10px;overflow:hidden;}}
+/* section headings */
+h2{{font-size:1.05em;margin:32px 0 6px;font-weight:800;color:var(--text);
+    display:flex;align-items:center;gap:6px;}}
+.section-label{{font-size:.65em;font-weight:700;color:var(--muted);text-transform:uppercase;
+                letter-spacing:.6px;margin:28px 0 10px;}}
+.subtext{{color:var(--muted);font-size:.8em;margin:0 0 12px;line-height:1.4;}}
 /* tables */
-h2{{font-size:1.1em;margin:32px 0 4px;font-weight:800;}}
-.subtext{{color:#9a9aaa;font-size:.8em;margin:0 0 12px;line-height:1.4;}}
-.table{{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;
-        overflow:hidden;box-shadow:0 1px 3px rgba(20,20,40,.06);margin-bottom:6px;}}
-.table th{{background:#f0f1f8;font-size:.74em;text-transform:uppercase;letter-spacing:.3px;
-           color:#6b6b78;padding:9px 11px;text-align:left;}}
-.table td{{padding:9px 11px;border-bottom:1px solid #f0f0f5;font-size:.85em;}}
+.table{{width:100%;border-collapse:collapse;background:var(--surface);border-radius:10px;
+        overflow:hidden;border:1px solid var(--border);margin-bottom:6px;}}
+.table th{{background:var(--surface2);font-size:.74em;text-transform:uppercase;letter-spacing:.3px;
+           color:var(--muted);padding:9px 11px;text-align:left;}}
+.table td{{padding:9px 11px;border-bottom:1px solid var(--border);font-size:.85em;color:var(--text);}}
 .table tr:last-child td{{border-bottom:none;}}
-.date-cell{{color:#9a9aaa;white-space:nowrap;}}
+.date-cell{{color:var(--muted);white-space:nowrap;}}
 .disc-cell{{font-weight:700;}}
-.dim{{color:#888;}}
-.target-cell{{color:#5B6EF5;}}
+.dim{{color:var(--muted);}}
+.target-cell{{color:#818cf8;}}
 .status-cell{{white-space:nowrap;}}
-/* week blocks */
+/* chips */
 .week-block{{margin-bottom:24px;}}
-.week-header{{display:flex;justify-content:space-between;align-items:center;
-              margin-bottom:8px;flex-wrap:wrap;gap:6px;}}
+.week-header{{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;}}
 .week-chips{{display:flex;flex-wrap:wrap;gap:5px;align-items:center;}}
 .chip{{border-radius:10px;padding:2px 9px;font-size:.72em;font-weight:600;}}
-.chip.green{{background:#e8f9f5;color:#00A888;}}
-.chip.yellow{{background:#fff8e0;color:#b88a00;}}
-.chip.red{{background:#ffeae8;color:#d94f3a;}}
-.chip.grey{{background:#f3f3f5;color:#888;}}
+.chip.green{{background:rgba(16,185,129,.15);color:#34d399;}}
+.chip.yellow{{background:rgba(245,158,11,.15);color:#fbbf24;}}
+.chip.red{{background:rgba(239,68,68,.15);color:#f87171;}}
+.chip.grey{{background:var(--surface2);color:var(--muted);}}
 .badge{{border-radius:20px;padding:3px 12px;font-size:.75em;font-weight:700;color:#fff;}}
 /* responsive */
 @media(max-width:700px){{
@@ -2998,30 +3154,23 @@ h2{{font-size:1.1em;margin:32px 0 4px;font-weight:800;}}
   .stats{{grid-template-columns:repeat(3,1fr);}}
   .races{{grid-template-columns:1fr;}}
 }}
-.coaching-badge{{display:inline-block;border-radius:6px;padding:2px 8px;
-               font-size:.72em;font-weight:700;}}
+.coaching-badge{{display:inline-block;border-radius:6px;padding:2px 8px;font-size:.72em;font-weight:700;}}
 .plan-controls{{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap;}}
-.plan-btn{{background:#f0f1f8;border:none;border-radius:8px;padding:8px 16px;
-           font-size:.83em;font-weight:600;color:#6b6b78;cursor:pointer;}}
-.plan-btn.active{{background:#5B6EF5;color:#fff;}}
-.plan-btn:hover:not(.active){{background:#e0e2f0;}}
+.plan-btn{{background:var(--surface2);border:none;border-radius:8px;padding:8px 16px;
+           font-size:.83em;font-weight:600;color:var(--muted);cursor:pointer;}}
+.plan-btn.active{{background:var(--accent);color:#fff;}}
+.plan-btn:hover:not(.active){{background:var(--border);}}
 .plan-filter-bar{{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;align-items:center;}}
-.filter-btn{{background:#f8f8fc;border:1px solid #eee;border-radius:6px;
-             padding:4px 10px;font-size:.76em;font-weight:600;cursor:pointer;color:#555;}}
-.filter-btn.active{{background:#5B6EF5;color:#fff;border-color:#5B6EF5;}}
-.plan-table td:last-child{{
-    white-space:normal;
-    overflow-wrap:break-word;
-    word-break:normal;
-    min-width:120px;
-    max-width:200px;
-    line-height:1.4;
-}}
+.filter-btn{{background:var(--surface2);border:1px solid var(--border);border-radius:6px;
+             padding:4px 10px;font-size:.76em;font-weight:600;cursor:pointer;color:var(--muted);}}
+.filter-btn.active{{background:var(--accent);color:#fff;border-color:var(--accent);}}
+.plan-table td:last-child{{white-space:normal;overflow-wrap:break-word;word-break:normal;
+    min-width:120px;max-width:200px;line-height:1.4;}}
 @media print{{
   .btn{{display:none;}}
-  body{{background:#fff;}}
+  body{{background:#fff;color:#1a1a22;}}
   .chart-grid{{grid-template-columns:1fr 1fr;}}
-  .card,.chart-cell,.table,.race-card{{box-shadow:none;border:1px solid #eee;}}
+  .card,.chart-cell,.table,.race-card{{border:1px solid #eee;background:#fff!important;}}
 }}
 </style>
 </head>
@@ -3161,25 +3310,42 @@ function applyToDashboard() {{
 }}
 </script>
 
-<h2>Race Targets</h2>
+<div class="section-label">Today &amp; This Week</div>
+{today_section_html(plan_full or [], df)}
+{this_week_html(plan_full or [], df)}
+
+<h2>🏁 Race Targets</h2>
 <div class="races">{race_cards_html(df)}</div>
 {race_manager_html()}
 
-<h2>Last 30 Days — Overview</h2>
+{race_conflicts_html(race_conflicts)}
+
+<h2>📊 Fitness Snapshot</h2>
+<p class="subtext">Session compliance (last 4 weeks) and AI suggestion adherence.</p>
+{compliance_gauges_html(compliance)}
+{adherence_html(coaching, df) or ""}
+
+<h2>🤖 AI Coaching</h2>
+<p class="subtext">Claude analyses your last 4 weeks vs the plan every Saturday. Proposed changes are auto-applied and shown highlighted in the Training Plan.</p>
+{coaching_html(coaching)}
+
+<h2>🗣️ Tell Your Coach</h2>
+{athlete_notes_manager_html()}
+
+<h2>📈 Last 30 Days</h2>
 <div class="stats">
-  <div class="card"><div class="num">{total_sessions}</div><div class="label">Total Sessions</div></div>
-  <div class="card"><div class="num">{total_hours}h</div><div class="label">Total Volume</div></div>
+  <div class="card"><div class="num">{total_sessions}</div><div class="label">Sessions</div></div>
+  <div class="card"><div class="num">{total_hours}h</div><div class="label">Volume</div></div>
   <div class="card"><div class="num">{avg_load}</div><div class="label">Avg Load</div></div>
   <div class="card"><div class="num">{avg_sleep}h</div><div class="label">Avg Sleep</div></div>
   <div class="card"><div class="num">{avg_bb}</div><div class="label">Body Battery</div></div>
 </div>
-
 <div class="disc-grid">
   <div class="disc-block" style="border-top:3px solid {PALETTE['swimming']}">
     <div class="disc-title">🏊 Swimming <span class="disc-count">{swim_sessions} sessions</span></div>
     <div class="disc-stats">
       <div class="card"><div class="num">{swim_total_km}</div><div class="label">Total Distance</div></div>
-      <div class="card"><div class="num">{swim_avg_dist}</div><div class="label">Avg per Session</div></div>
+      <div class="card"><div class="num">{swim_avg_dist}</div><div class="label">Avg/Session</div></div>
       <div class="card"><div class="num">{swim_avg_pace}</div><div class="label">Avg Pace</div></div>
     </div>
   </div>
@@ -3187,7 +3353,7 @@ function applyToDashboard() {{
     <div class="disc-title">🏃 Running <span class="disc-count">{run_sessions} sessions</span></div>
     <div class="disc-stats">
       <div class="card"><div class="num">{run_total_km}</div><div class="label">Total Distance</div></div>
-      <div class="card"><div class="num">{run_avg_dist}</div><div class="label">Avg per Session</div></div>
+      <div class="card"><div class="num">{run_avg_dist}</div><div class="label">Avg/Session</div></div>
       <div class="card"><div class="num">{run_avg_pace}</div><div class="label">Avg Pace</div></div>
     </div>
   </div>
@@ -3201,28 +3367,14 @@ function applyToDashboard() {{
   </div>
 </div>
 
-<h2>Trends</h2>
+<h2>📈 Trends</h2>
 <div class="chart-grid">{charts_html}</div>
 
-{race_conflicts_html(race_conflicts)}
-
-{athlete_notes_manager_html()}
-
-<h2>🤖 AI Coaching</h2>
-<p class="subtext">Claude analyses your last 4 weeks vs the plan every Saturday. Proposed changes are suggestions only — you download the ICS to apply them.</p>
-{coaching_html(coaching)}
-
-<h2>📊 AI Suggestion Adherence</h2>
-{adherence_html(coaching, df) or "<p class='subtext'>No applied suggestions yet — history appears here once you tap 'Apply to Dashboard'.</p>"}
-
-<h2>📊 Session Compliance — Last 4 Weeks</h2>
-{compliance_gauges_html(compliance)}
-
-<h2>Training Plan</h2>
-<p class="subtext">Sessions from your 55-week plan. Past sessions are faded. Today is highlighted.</p>
+<h2>📋 Training Plan</h2>
+<p class="subtext">Your 55-week plan. Past sessions are faded. Today is highlighted. AI suggestions shown in blue.</p>
 {plan_viewer_html(plan_full or [], coaching)}
 
-<h2>Recent Sessions</h2>
+<h2>⏱️ Recent Sessions</h2>
 {recent_html}
 
 <script>
@@ -3262,9 +3414,14 @@ function applyToDashboard() {{
     h2.style.cssText += ';cursor:pointer;user-select:none;display:flex;align-items:center;';
     h2.appendChild(chev);
 
-    // Restore saved state (default open)
-    var open = true;
-    try {{ var v = localStorage.getItem(key); if (v === '0') open = false; }} catch(e) {{}}
+    // Sections that start collapsed unless the user has explicitly opened them
+    var defaultClosed = ['sec2-training-plan', 'sec2-recent-sessions'];
+    var open = defaultClosed.indexOf(key) === -1;  // default: open unless in list
+    try {{
+      var v = localStorage.getItem(key);
+      if (v === '1') open = true;   // user explicitly opened
+      if (v === '0') open = false;  // user explicitly closed
+    }} catch(e) {{}}
     wrap.style.display = open ? '' : 'none';
     chev.textContent = open ? '▾' : '▸';
 
