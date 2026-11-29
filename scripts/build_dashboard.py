@@ -1885,7 +1885,10 @@ def athlete_notes_manager_html():
                font-size:.95em;font-family:inherit;resize:vertical"></textarea>
     <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn" onclick="saveAthleteNote()" style="background:#5B6EF5;font-size:.8em">
-            Save & Trigger Sync
+            Save &amp; Trigger AI Analysis
+        </button>
+        <button class="btn" onclick="triggerAIOnly()" style="background:#2a2a3e;border:1px solid #5B6EF5;font-size:.8em">
+            🤖 Run AI Analysis Now
         </button>
         <span id="note-status" style="font-size:.74em;color:#9a9aaa"></span>
     </div>
@@ -1940,6 +1943,43 @@ function saveAthleteNote() {{
           status.style.color = "#FF7A59";
           console.error(err);
       }});
+}}
+
+function triggerAIOnly() {{
+    var status = document.getElementById("note-status");
+    if (!window.TRI_STORE) {{ status.textContent = "Open the dashboard from its sign-in page to trigger AI analysis."; status.style.color = "#FF7A59"; return; }}
+    var token = getGhToken();
+    if (!token) {{ status.textContent = "No token provided."; status.style.color = "#FF7A59"; return; }}
+    status.textContent = "Triggering AI coaching analysis\\u2026";
+    status.style.color = "#9a9aaa";
+    fetch("https://api.github.com/repos/" + GH_OWNER + "/" + GH_REPO +
+          "/actions/workflows/coach_note.yml/dispatches", {{
+        method: "POST",
+        headers: {{
+            "Authorization": "Bearer " + token,
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+        }},
+        body: JSON.stringify({{ ref: "main" }})
+    }})
+    .then(function(res) {{
+        if (res.status === 204 || res.ok) {{
+            status.textContent = "\\u2705 AI coaching running — plan will update in ~2 min. Refresh to see changes.";
+            status.style.color = "#00C2A8";
+        }} else if (res.status === 401 || res.status === 403) {{
+            localStorage.removeItem("gh_pat_apply_coaching");
+            status.textContent = "\\u274c Token expired or missing repo permissions — cleared. Tap again to re-enter.";
+            status.style.color = "#FF7A59";
+        }} else {{
+            status.textContent = "\\u274c Unexpected response (" + res.status + "). Check GitHub Actions.";
+            status.style.color = "#FF7A59";
+        }}
+    }})
+    .catch(function(err) {{
+        status.textContent = "\\u274c " + err.message;
+        status.style.color = "#FF7A59";
+        console.error(err);
+    }});
 }}
 </script>
 """
@@ -2616,15 +2656,17 @@ def _gauge_svg(pct, color, size=88):
     circ = 2 * 3.14159 * r
     dash = circ * min(pct, 100) / 100
     gap  = circ - dash
-    # track (grey) then fill arc
+    # track (grey) then fill arc; solid dark centre so % text is always legible
+    inner_r = r - 10  # radius of the opaque centre disc
     return (
         f'<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}">'
         f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="#2a2a2a" stroke-width="8"/>'
         f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{color}" stroke-width="8"'
         f' stroke-dasharray="{dash:.1f} {gap:.1f}" stroke-linecap="round"'
         f' transform="rotate(-90 {cx} {cy})"/>'
-        f'<text x="{cx}" y="{cy+5}" text-anchor="middle" fill="#fff"'
-        f' font-size="13" font-weight="600">{pct}%</text>'
+        f'<circle cx="{cx}" cy="{cy}" r="{inner_r}" fill="#1a1a2e"/>'
+        f'<text x="{cx}" y="{cy+5}" text-anchor="middle" fill="#ffffff"'
+        f' font-size="13" font-weight="700">{pct}%</text>'
         f'</svg>'
     )
 
