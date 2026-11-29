@@ -59,20 +59,26 @@ jobs:
           WT_USER_ID: ${{ secrets.WT_USER_ID }}
         run: python scripts/fetch_garmin.py
 
-      # ── AI Coaching — runs on Saturday syncs only ────────────────────────
+      # ── AI Coaching — Saturdays, manual runs, and returns from a break ──
       - name: Determine day of week
         run: echo "DOW=$(date +%u)" >> $GITHUB_ENV
 
-      - name: Run AI coaching analysis (Saturday only)
-        if: env.DOW == '6' || github.event_name == 'workflow_dispatch'
+      # First session synced after a 7+ day break → re-plan now rather than
+      # waiting for Saturday. Sets RETURN_FROM_BREAK; never fails the sync.
+      - name: Check for return from a training break
+        continue-on-error: true
+        run: python scripts/ai_coaching.py --check-return
+
+      - name: Run AI coaching analysis (Saturday, manual, or back from a break)
+        if: env.DOW == '6' || github.event_name == 'workflow_dispatch' || env.RETURN_FROM_BREAK == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           echo "Running AI coaching analysis (DOW=$DOW, trigger=${{ github.event_name }})..."
           python scripts/ai_coaching.py
 
-      - name: Auto-apply coaching changes to plan (Saturday only)
-        if: env.DOW == '6' || github.event_name == 'workflow_dispatch'
+      - name: Auto-apply coaching changes to plan (Saturday, manual, or back from a break)
+        if: env.DOW == '6' || github.event_name == 'workflow_dispatch' || env.RETURN_FROM_BREAK == 'true'
         run: python scripts/apply_coaching.py
 
       - name: Generate post-race debriefs (once per race)
