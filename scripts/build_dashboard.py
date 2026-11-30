@@ -1974,9 +1974,21 @@ function triggerAIOnly() {{
             status.textContent = "\\u2705 AI coaching running — plan will update in ~2 min. Refresh to see changes.";
             status.style.color = "#00C2A8";
         }} else if (res.status === 401 || res.status === 403) {{
+            // 401 = token expired/revoked/not a GitHub token; 403 = valid token
+            // without 'Actions: Read and write' on TRI. Say which one it was.
             localStorage.removeItem("gh_pat_apply_coaching");
-            status.textContent = "\\u274c Token expired or missing repo permissions — cleared. Tap again to re-enter.";
             status.style.color = "#FF7A59";
+            var why = res.status === 401
+                ? "the GitHub token has expired or isn't valid"
+                : "the GitHub token lacks 'Actions: Read and write' on TRI";
+            res.json().then(function(body) {{
+                var msg = (body && body.message) ? " (" + body.message + ")" : "";
+                status.textContent = "\\u274c GitHub " + res.status + msg + ": " + why +
+                    ". Cleared, so tap again to paste a new one.";
+            }}).catch(function() {{
+                status.textContent = "\\u274c GitHub " + res.status + ": " + why +
+                    ". Cleared, so tap again to paste a new one.";
+            }});
         }} else {{
             status.textContent = "\\u274c Unexpected response (" + res.status + "). Check GitHub Actions.";
             status.style.color = "#FF7A59";
@@ -3311,7 +3323,7 @@ function getGhToken() {{
     var token = localStorage.getItem("gh_pat_apply_coaching");
     if (!token) {{
         token = prompt(
-            "Paste your GitHub fine-grained token.\\n" +
+            "Paste your GitHub fine-grained token (starts with github_pat_ — not your Anthropic key).\\n" +
             "Needs 'Actions: Read and write' AND 'Contents: Read and write' on this repo.\\n" +
             "Saved only in this browser."
         );

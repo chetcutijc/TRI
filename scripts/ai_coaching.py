@@ -871,14 +871,15 @@ def error_hint(err):
     if "not set" in e:
         return "Add ANTHROPIC_API_KEY under GitHub → Settings → Secrets and variables → Actions."
     if "credit balance" in e:
-        return ("The Anthropic account is out of credits. Top up at console.anthropic.com "
-                "(Billing), then tap Run AI Analysis Now.")
+        return ("The API organization that owns this key is out of credits. Buy API credits at "
+                "platform.claude.com/settings/billing in that same organization (claude.ai plan "
+                "credits don't count), then tap Run AI Analysis Now.")
     if "limit" in e and ("usage" in e or "spend" in e):
-        return ("The Anthropic spend limit has been reached. Raise it in the Anthropic console "
+        return ("The API spend limit has been reached. Raise it at platform.claude.com "
                 "(Limits), then tap Run AI Analysis Now.")
     if code == 401 or "x-api-key" in e or "authentication_error" in e:
-        return ("The ANTHROPIC_API_KEY secret is invalid or revoked. Create a new key in the "
-                "Anthropic console and update the GitHub secret.")
+        return ("The ANTHROPIC_API_KEY secret is invalid or revoked. Create a new key at "
+                "platform.claude.com and update the GitHub secret.")
     if code == 429:
         return "Rate-limited by the Anthropic API. Retry in a few minutes."
     if code in (500, 502, 503, 529) or "overloaded" in e:
