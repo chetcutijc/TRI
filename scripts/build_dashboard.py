@@ -2364,6 +2364,31 @@ def build_ics_content(changes, gen_at=""):
     return "\r\n".join(lines)
 
 
+GCAL_STATUS_FILE = Path("data/gcal_status.json")
+
+
+def gcal_status_chip():
+    """Google Calendar sync state (written by sync_gcal.py). Nothing until it's set up."""
+    try:
+        st = json.loads(GCAL_STATUS_FILE.read_text())
+    except (OSError, ValueError):
+        return ""
+    try:
+        from zoneinfo import ZoneInfo
+        t = dt.datetime.fromisoformat(st["synced_at"]).astimezone(ZoneInfo("Europe/Malta"))
+        when = f"{t.day} {t.strftime('%b %H:%M')}"
+    except Exception:
+        when = ""
+    if st.get("ok"):
+        return ('<div class="status-chip" style="background:rgba(139,148,158,.10);border:1px solid rgba(139,148,158,.25)">'
+                '<span style="font-size:1.1em">\U0001F4C5</span>'
+                f'<span style="color:#8b949e;font-size:.82em">Calendar synced {when}</span></div>')
+    return ('<div class="status-chip" style="background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3)">'
+            '<span style="font-size:1.1em">\U0001F4C5</span>'
+            f'<span style="color:#f87171;font-size:.82em">Calendar sync failed {when}: '
+            f'{_esc(str(st.get("error") or ""))[:220]}</span></div>')
+
+
 def status_strip_html(races, race_conflicts, coaching, gap=None):
     """One-glance status bar: next race, training break, conflicts, AI status.
     Sits right at the top so the important stuff doesn't require scrolling."""
@@ -2435,6 +2460,8 @@ def status_strip_html(races, race_conflicts, coaching, gap=None):
             f'</div>'
         )
 
+    chips.append(gcal_status_chip())
+    chips = [c for c in chips if c]
     if not chips:
         return ""
 

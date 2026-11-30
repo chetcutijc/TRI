@@ -3,3 +3,5 @@ pandas
 plotly
 kaleido
 Pillow
+google-auth
+requests

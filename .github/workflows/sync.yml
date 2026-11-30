@@ -81,6 +81,15 @@ jobs:
         if: env.DOW == '6' || github.event_name == 'workflow_dispatch' || env.RETURN_FROM_BREAK == 'true'
         run: python scripts/apply_coaching.py
 
+      # Mirror the plan into the Google "Training" calendar on every sync
+      # (cheap when nothing changed; no-op until the secrets exist).
+      - name: Sync plan to Google Calendar
+        continue-on-error: true
+        env:
+          GCAL_SERVICE_ACCOUNT_JSON: ${{ secrets.GCAL_SERVICE_ACCOUNT_JSON }}
+          GCAL_CALENDAR_ID: ${{ secrets.GCAL_CALENDAR_ID }}
+        run: python scripts/sync_gcal.py
+
       - name: Generate post-race debriefs (once per race)
         continue-on-error: true
         env:

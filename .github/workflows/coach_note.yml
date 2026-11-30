@@ -57,6 +57,14 @@ jobs:
       - name: Auto-apply coaching changes to plan
         run: python scripts/apply_coaching.py
 
+      # Mirror the plan into the Google "Training" calendar (no-op until set up)
+      - name: Sync plan to Google Calendar
+        continue-on-error: true
+        env:
+          GCAL_SERVICE_ACCOUNT_JSON: ${{ secrets.GCAL_SERVICE_ACCOUNT_JSON }}
+          GCAL_CALENDAR_ID: ${{ secrets.GCAL_CALENDAR_ID }}
+        run: python scripts/sync_gcal.py
+
       # Rebuild the dashboard HTML/PDF with the updated plan
       - name: Build HTML dashboard
         run: python scripts/build_dashboard.py
