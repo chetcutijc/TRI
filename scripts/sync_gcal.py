@@ -33,6 +33,12 @@ import urllib.parse
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+try:   # shared with apply_coaching.py: show only each session's newest coach note
+    from apply_coaching import tidy_notes
+except Exception as _e:
+    tidy_notes = None
+    print(f"WARNING: could not import apply_coaching ({_e}); coach notes shown as stored")
+
 PLAN_FULL_FILE = Path("data/plan_full.json")
 STATUS_FILE    = Path("data/gcal_status.json")
 TZ             = "Europe/Malta"
@@ -282,6 +288,8 @@ def main():
         plan = json.loads(PLAN_FULL_FILE.read_text()) if PLAN_FULL_FILE.exists() else []
         if isinstance(plan, dict):
             plan = list(plan.values())
+        if tidy_notes:
+            tidy_notes(plan)   # even on syncs where apply_coaching.py hasn't run
         counts = sync(AuthorizedSession(creds), cal_id, plan, local_today())
     except Exception as e:
         msg = str(e) or type(e).__name__

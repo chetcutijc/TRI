@@ -217,11 +217,13 @@ def _parse_return_window(notes):
     return None
 
 
-def apply_note_overrides(plan: list) -> list:
+def apply_note_overrides(plan: list, coach_changed=frozenset()) -> list:
     """
     Deterministically patch plan_full based on recent athlete notes:
       1. Remove swim sessions on stated public holidays.
-      2. Downgrade intensity sessions in the stated return-to-training window.
+      2. Downgrade intensity sessions in the stated return-to-training window,
+         except sessions the AI coach re-planned in this run (it read the same
+         notes; `coach_changed` holds their id()s) or that are already eased.
     Returns the patched plan and a list of change dicts for the ICS.
     """
     notes   = _load_recent_notes()
@@ -243,7 +245,7 @@ def apply_note_overrides(plan: list) -> list:
                 s["discipline"]   = "rest"
                 s["summary"]      = "[Holiday] Swim cancelled — pool closed"
                 s["duration_min"] = 0
-                s["notes"]        = f"[Note-driven] Pool closed on this date per athlete note.\nOriginal: {original}"
+                _set_coach_note(s, f"[Note-driven] Pool closed on this date per athlete note.\nOriginal: {original}")
                 s["pace"] = s["power"] = s["distance"] = None
                 changes.append({
                     "date": date_str, "discipline": "swimming",
@@ -270,18 +272,23 @@ def apply_note_overrides(plan: list) -> list:
                 continue
             if s.get("discipline") in ("rest", "swimming"):
                 continue
-            notes_lower = (s.get("notes","") + " " + s.get("summary","")).lower()
+            # Leave it if the AI coach just re-planned it, or it's already eased:
+            # re-wrapping it on every run is what stacked notes on these sessions.
+            if id(s) in coach_changed or str(s.get("notes") or "").startswith("[Note-driven — return to training]"):
+                continue
+            notes_lower = ((s.get("notes") or "") + " " + (s.get("summary") or "")).lower()
             if not any(kw in notes_lower for kw in intensity_keywords):
                 continue
             original_summary = s.get("summary","")
-            original_notes   = s.get("notes","")
             s["summary"] = f"[AI ↓] Easy return — {s.get('discipline','session')}"
-            s["notes"]   = (
+            _set_coach_note(s, (
                 f"[Note-driven — return to training]\n"
                 f"Keep this session very easy. No intensity this week.\n"
-                f"Discipline: {s.get('discipline')} — Z1/Z2 only, 30-40 min max.\n\n"
-                f"Original plan:\n{original_notes}"
-            )
+                f"Discipline: {s.get('discipline')} — Z1/Z2 only, 30-40 min max."
+            ))
+            if (s.get("duration_min") or 0) > 40:   # match the note, not the original 2-3 h session
+                s["duration_min"] = 40
+                s["distance"] = None
             changes.append({
                 "date": s["date"], "discipline": s.get("discipline",""),
                 "current_session": original_summary,
@@ -294,51 +301,110 @@ def apply_note_overrides(plan: list) -> list:
     return plan, changes
 
 
+# ── Coach notes: one per session, the newest ─────────────────────────────────
+# Every note the AI coach or a note-driven rule writes starts with one of these
+# headers. Older versions put each new note in front of the previous ones, so a
+# session re-planned three times showed three notes. A new note now replaces the
+# old one, and tidy_notes() collapses notes stacked by the older code.
+NOTE_HEADER = re.compile(r"^\[(?:AI coaching|Note-driven)\b[^\]\n]*\]")
+TITLE_TAG   = re.compile(r"^\s*\[(?:AI\b[^\]\n]*|Holiday)\]\s*")
+LOAD_TAGS   = {"reduced load": "[AI ↓]", "increased load": "[AI ↑]", "added": "[AI added]"}
+
+
+def split_latest_note(notes):
+    """(newest coach note, everything older), or (None, notes) when the notes
+    don't start with a coach note."""
+    text = str(notes or "").strip()
+    if not NOTE_HEADER.match(text):
+        return None, text
+    note, _, older = text.partition("\n\n")
+    older = older.strip()
+    if older.startswith("Original plan:"):      # return-to-training notes wrapped the old text
+        older = older[len("Original plan:"):].strip()
+    return note.strip(), older
+
+
+def plan_text(notes):
+    """The planner's own notes, with every coach note peeled off the front."""
+    text = str(notes or "").strip()
+    while True:
+        note, older = split_latest_note(text)
+        if note is None:
+            return text
+        text = older
+
+
+def _base_title(summary):
+    """A session title without its [AI …] / [Holiday] tags."""
+    title = str(summary or "")
+    while True:
+        m = TITLE_TAG.match(title)
+        if not m:
+            return title.strip()
+        title = title[m.end():]
+
+
+def _set_coach_note(s, note):
+    """Make `note` the session's only note. The first time a session is
+    adjusted, the planner's original notes are kept (not shown) in original_notes."""
+    if "original_notes" not in s:
+        original = plan_text(s.get("notes"))
+        if original:
+            s["original_notes"] = original
+    s["notes"] = note
+
+
+def tidy_notes(plan):
+    """Keep only each session's newest coach note, and title an AI-adjusted
+    session from that note (stacked titles read e.g. "[AI ↓] [AI] Easy swim
+    35 min" after a later change to 30 min). Safe to run repeatedly; returns
+    how many sessions changed."""
+    sessions = plan.values() if isinstance(plan, dict) else (plan or [])
+    changed = 0
+    for s in sessions:
+        if not isinstance(s, dict):
+            continue
+        latest, older = split_latest_note(s.get("notes"))
+        if latest is None:
+            continue
+        before = (s.get("notes"), s.get("summary"), s.get("original_notes"))
+        if older or s.get("notes") != latest:
+            _set_coach_note(s, latest)
+        m = re.match(r"\[AI coaching — ([^\]\n]+)\]\nProposed: *(.+)", latest)
+        if m and m.group(2).strip():
+            s["summary"] = f"{LOAD_TAGS.get(m.group(1).strip(), '[AI]')} {m.group(2).strip()[:80]}"
+        if (s.get("notes"), s.get("summary"), s.get("original_notes")) != before:
+            changed += 1
+    return changed
+
+
 # ── Plan mutation ─────────────────────────────────────────────────────────────
 def apply_change(session: dict, change: dict) -> dict:
     """
     Return a modified copy of *session* according to *change*.
-    The original session dict is not mutated.
+    The original session dict is not mutated. The new note replaces any earlier
+    coach note and the title comes from the proposal, so a session that is
+    re-planned several times only ever shows its latest version.
     """
     s = dict(session)
     ct = change.get("change_type", "replace")
-    proposed = change.get("proposed_session", "")
+    proposed = str(change.get("proposed_session") or "").strip()
+    reason = change.get("reason", "")
 
     if ct == "skip":
         s["discipline"]   = "rest"
         s["summary"]      = "[AI coaching: session skipped — see reason below]"
         s["duration_min"] = 0
-        s["notes"]        = f"[AI coaching skip] Reason: {change.get('reason', '')}\nOriginal: {change.get('current_session', '')}"
+        _set_coach_note(s, f"[AI coaching skip] Reason: {reason}\n"
+                           f"Original: {change.get('current_session', '')}")
         s["pace"]         = None
         s["power"]        = None
         s["distance"]     = None
 
-    elif ct == "decrease":
-        s["summary"] = f"[AI ↓] {s.get('summary', '')}".strip()
-        s["notes"]   = (
-            f"[AI coaching — reduced load]\n"
-            f"Proposed: {proposed}\n"
-            f"Reason: {change.get('reason', '')}\n\n"
-            + (s.get("notes") or "")
-        )
-
-    elif ct == "increase":
-        s["summary"] = f"[AI ↑] {s.get('summary', '')}".strip()
-        s["notes"]   = (
-            f"[AI coaching — increased load]\n"
-            f"Proposed: {proposed}\n"
-            f"Reason: {change.get('reason', '')}\n\n"
-            + (s.get("notes") or "")
-        )
-
-    else:   # replace / add / generic
-        s["summary"] = f"[AI] {proposed[:80]}"
-        s["notes"]   = (
-            f"[AI coaching — {ct}]\n"
-            f"Proposed: {proposed}\n"
-            f"Reason: {change.get('reason', '')}\n\n"
-            + (s.get("notes") or "")
-        )
+    else:   # decrease / increase / replace / generic
+        label = {"decrease": "reduced load", "increase": "increased load"}.get(ct, ct)
+        s["summary"] = f"{LOAD_TAGS.get(label, '[AI]')} {(proposed or _base_title(s.get('summary')))[:80]}".strip()
+        _set_coach_note(s, f"[AI coaching — {label}]\nProposed: {proposed}\nReason: {reason}")
 
     # Return-to-training rebuilds give the new session length. Without this the
     # plan (and the Today card) would still show e.g. the original 180-min long run.
@@ -368,6 +434,12 @@ def main():
     plan: list = json.loads(PLAN_FILE.read_text())
     if isinstance(plan, dict):
         plan = list(plan.values())
+
+    # Notes stacked by older versions of this script -> the newest note only.
+    tidied = tidy_notes(plan)
+    if tidied:
+        print(f"Tidied stacked coach notes on {tidied} session(s)")
+    coach_changed = set()   # id()s of sessions the AI coach changes in this run
 
     today    = dt.date.today()
     cutoff   = today + dt.timedelta(days=MAX_DAYS_AHEAD)
@@ -405,7 +477,13 @@ def main():
             continue
 
         if ct == "add":
-            # Insert a new session on that date
+            # Insert a new session on that date (once: applying the same
+            # coaching file again must not add it a second time)
+            title = f"[AI added] {change.get('proposed_session', '')[:80]}"
+            if any(s.get("date") == date_str and s.get("discipline") == discipline
+                   and s.get("summary") == title for s in plan):
+                print(f"  SKIP (already added): {date_str} {discipline}")
+                continue
             new_session = {
                 "date":         date_str,
                 "day":          change_date.strftime("%A"),
@@ -425,6 +503,7 @@ def main():
                 default=len(plan) - 1
             )
             plan.insert(last_same_date + 1, new_session)
+            coach_changed.add(id(new_session))
             # Rebuild index after insertion
             idx_map = {}
             for i, s in enumerate(plan):
@@ -451,21 +530,22 @@ def main():
         # Apply to the first matching session (there's almost never more than one)
         i = indices[0]
         plan[i] = apply_change(plan[i], change)
+        coach_changed.add(id(plan[i]))
         applied.append(change)
         print(f"  {ct.upper():8s} {date_str} {discipline}: {change.get('proposed_session','')[:60]}")
 
     # Apply deterministic note-driven overrides first (holidays, easy windows).
     # This runs even when the AI returned 0 proposed changes.
-    plan, note_changes = apply_note_overrides(plan)
+    plan, note_changes = apply_note_overrides(plan, coach_changed)
     all_applied = note_changes + applied
 
-    if not all_applied:
-        print("Nothing to apply — plan unchanged.")
-        ICS_OUT.unlink(missing_ok=True)
-    else:
+    if all_applied or tidied:
         # Write updated plan back
         PLAN_FILE.write_text(json.dumps(plan, indent=2, ensure_ascii=False))
         print(f"\nPlan updated → {PLAN_FILE}")
+    if not all_applied:
+        print("Nothing to apply — no session changes.")
+        ICS_OUT.unlink(missing_ok=True)
     print(f"Note-driven: {len(note_changes)}  |  AI-applied: {len(applied)}  |  AI-skipped: {len(skipped)}")
 
     # Write ICS of changed sessions

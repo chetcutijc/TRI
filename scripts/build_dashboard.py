@@ -24,6 +24,11 @@ try:
 except Exception as _e:   # the dashboard must still build if this ever breaks
     coach = None
     print(f"WARNING: could not import ai_coaching ({_e}); no break banner this build")
+try:   # shows only each session's newest coach note
+    from apply_coaching import tidy_notes
+except Exception as _e:
+    tidy_notes = None
+    print(f"WARNING: could not import apply_coaching ({_e}); coach notes shown as stored")
 
 # ── NaN-safe round() ──────────────────────────────────────────────────────────
 # Plain round(nan) with no ndigits raises "ValueError: cannot convert float NaN
@@ -205,7 +210,13 @@ def load_plan_sessions():
 
 
 def load_plan_full():
-    return json.loads(PLAN_FULL_FILE.read_text()) if PLAN_FULL_FILE.exists() else []
+    plan = json.loads(PLAN_FULL_FILE.read_text()) if PLAN_FULL_FILE.exists() else []
+    if tidy_notes is not None:
+        try:
+            tidy_notes(plan)   # one coach note per session, even before apply_coaching has tidied the data
+        except Exception as e:
+            print(f"WARNING: tidying coach notes failed: {e}")
+    return plan
 
 
 def load_coaching():
